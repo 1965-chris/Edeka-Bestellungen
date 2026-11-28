@@ -179,6 +179,16 @@ details.hist.storniert summary > b{text-decoration:line-through;opacity:.7}
 .tk-zeile.grenze{box-shadow:inset 4px 0 0 #e8890c}
 .tk-status{font-size:13.5px;margin-top:3px;line-height:1.45}
 .tk-gew{font-size:14px;margin-top:2px}
+.wege.drei{grid-template-columns:repeat(3,1fr)}
+.weg small{font-weight:400;font-size:11.5px;opacity:.8}
+.tk-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.tk-chip{border:1px solid var(--linie);background:var(--bg);border-radius:999px;padding:6px 10px;font-size:14px;font-weight:700;color:var(--text);white-space:nowrap}
+.tk-chip span{color:var(--rot);margin-left:3px;font-weight:800}
+.tk-gew-neu{display:flex;gap:8px}
+.tk-gew-neu input{flex:1;min-width:0}
+.tk-gew-neu .knopf{width:auto;flex:none;padding:0 14px;margin:0}
+.tk-ein{width:66px;min-height:58px;padding:6px 0;line-height:1.1;font-size:22px;margin:0;flex-direction:column;gap:2px}
+.tk-ein small{font-size:11.5px;font-weight:600}
 .tk-rechts{display:flex;flex-direction:column;align-items:center;flex:none}
 .tk-rechts .stepper input{width:50px;font-size:17px;font-weight:700;text-align:center;color:var(--text);background:transparent}
 .tk-einh{font-size:11.5px;color:var(--leise);font-weight:600;margin-top:3px}
@@ -409,8 +419,14 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.12';
+const APP_VERSION = '1.13';
 const VERSIONEN = [
+  { v: '1.13', datum: '28.11.2026', neu: [
+    'TK-Liste: neue Einheit „Einzelgewicht“ – jede Kiste (oder jedes Stück) mit dem eigenen Gewicht vom Etikett, 3 Stellen nach dem Komma',
+    'Die App zählt Kisten und Gesamtgewicht selbst, z. B. „3 Kisten · 13,627 kg · Ø 4,542 kg“',
+    '„＋ einlagern“ fügt Kisten hinzu; Gewicht antippen = genau diese Kiste entnehmen – das Gesamtgewicht stimmt aufs Gramm',
+    'Mindestbestand bei Einzelgewicht in Kisten bzw. Stück; Ausdruck mit allen Einzelgewichten',
+  ]},
   { v: '1.12', datum: '28.11.2026', neu: [
     'TK-Liste: neues Feld „Gewicht (kg)“ mit 3 Stellen nach dem Komma – z. B. für 2 Thunfischfilets mit Einzelgewicht',
     'TK-Liste: Feld „Bemerkung“, steht mit 📝 in der Liste und auf dem Ausdruck',
@@ -2281,47 +2297,63 @@ function druckAbholHtml(f) {
 }
 
 /* ---------- Rasting: TK-Bestandsliste (Tiefkühlware, selbst angelegt) ----------
-   je Artikel { id, t, plu, n, e: 'kg'|'St', inh (je Einheit), best (Einheiten), mb (Mindestbestand in Einheiten), stand, gew (kg, freiwillig), bem } */
+   je Artikel { id, t, plu, n, e, inh, best, mb, stand, gew, bem, liste, en }
+   e: 'St' (Stück je Einheit) | 'kg' (kg je Einheit) | 'ez' (Einzelgewicht: jede Kiste/jedes Stück mit eigenem Gewicht in liste[])
+   en (nur bei 'ez'): 'Kiste' | 'Stück' · Bestand und Mindestbestand immer in Einheiten (Kisten/Stück) */
 const kg3 = x => Number(x || 0).toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-const tkInhalt = (x, n) => x.e === 'kg' ? kg3(n * x.inh) + ' kg' : zahlKurz(Math.round(n * x.inh * 1000) / 1000) + ' Stück';
+const runde = x => Math.round(x * 1000) / 1000;
+const tkBest = x => x.e === 'ez' ? (x.liste || []).length : (x.best || 0);
+const tkSumme = x => runde((x.liste || []).reduce((s, g) => s + g, 0));
+const tkInhalt = (x, n) => x.e === 'ez' ? kg3(tkSumme(x)) + ' kg' : x.e === 'kg' ? kg3(n * x.inh) + ' kg' : zahlKurz(runde(n * x.inh)) + ' Stück';
+const einh = n => n === 1 ? 'Einheit' : 'Einheiten';
+const tkEinh = (x, n) => x.e !== 'ez' ? einh(n) : x.en === 'Stück' ? 'Stück' : n === 1 ? 'Kiste' : 'Kisten';
 const tkListe = f => Object.values(S.tk[f.id] || {}).sort((a, b) =>
   (parseInt(a.plu, 10) || 1e9) - (parseInt(b.plu, 10) || 1e9) || String(a.plu).localeCompare(String(b.plu)) || a.n.localeCompare(b.n, 'de'));
 function tkStatus(x) {
-  const best = x.best || 0, mb = x.mb || 0;
-  if (mb > 0 && best < mb) return { st: 'unter', nach: Math.ceil(Math.round((mb - best) * 1000) / 1000 - 1e-9) };
+  const best = tkBest(x), mb = x.mb || 0;
+  if (mb > 0 && best < mb) return { st: 'unter', nach: Math.ceil(runde(mb - best) - 1e-9) };
   if (mb > 0 && best === mb) return { st: 'grenze', nach: 0 };
   return { st: 'ok', nach: 0 };
 }
 const tkUnter = f => tkListe(f).filter(x => tkStatus(x).st === 'unter');
 /* kg mit drei Nachkommastellen: „1.250“ ohne Komma ist hier 1,250 kg, nicht 1250 */
 const parseKg = v => { v = String(v || '').trim(); if (!v.includes(',')) v = v.replace('.', ','); return parseZahl(v); };
-const einh = n => n === 1 ? 'Einheit' : 'Einheiten';
+function tkMengeText(x) {
+  const n = tkBest(x);
+  if (x.e !== 'ez') return `= ${esc(tkInhalt(x, n))}`;
+  return `= ${n} ${tkEinh(x, n)} · <b>${esc(kg3(tkSumme(x)))} kg</b>${n > 1 ? ` · Ø ${esc(kg3(tkSumme(x) / n))} kg` : ''}`;
+}
 function tkStatusHtml(x) {
   const s = tkStatus(x), stand = x.stand ? ` · Stand ${esc(isoZuDe(x.stand).slice(0, 6))}` : '';
-  const ges = `= ${esc(tkInhalt(x, x.best || 0))}`;
-  if (s.st === 'unter') return `<span class="rot-text">🔴 ${ges} · unter MB → <b>${s.nach} ${einh(s.nach)} nachbestellen</b></span><span class="leise">${stand}</span>`;
-  if (s.st === 'grenze') return `<span class="orange-text">🟠 ${ges} · genau auf Mindestbestand</span><span class="leise">${stand}</span>`;
-  return `<span class="leise">${ges}${x.mb ? ' · ✓ über MB' : ''}${stand}</span>`;
+  if (s.st === 'unter') return `<span class="rot-text">🔴 ${tkMengeText(x)} · unter MB → <b>${s.nach} ${tkEinh(x, s.nach)} nachbestellen</b></span><span class="leise">${stand}</span>`;
+  if (s.st === 'grenze') return `<span class="orange-text">🟠 ${tkMengeText(x)} · genau auf Mindestbestand</span><span class="leise">${stand}</span>`;
+  return `<span class="leise">${tkMengeText(x)}${x.mb ? ' · ✓ über MB' : ''}${stand}</span>`;
 }
 function tkZeileHtml(x) {
-  const s = tkStatus(x);
+  const s = tkStatus(x), ez = x.e === 'ez';
+  const info = ez ? `Einzelgewicht je ${x.en === 'Stück' ? 'Stück' : 'Kiste'}` : `${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' Stück'} je Einheit`;
   return `
     <div class="tk-zeile ${s.st}" data-tk="${esc(x.id)}">
       <div class="art-text">
         <div class="a-name">${x.plu ? `<span class="artnr">${esc(x.plu)}</span> ` : ''}${esc(x.n)}</div>
-        <div class="info">${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' Stück'} je Einheit${x.mb ? ` · MB ${esc(zahlKurz(x.mb))} ${einh(x.mb)}` : ''}</div>
-        ${x.gew ? `<div class="tk-gew">⚖️ Gewicht <b>${esc(kg3(x.gew))} kg</b></div>` : ''}
+        <div class="info">${info}${x.mb ? ` · MB ${esc(zahlKurz(x.mb))} ${tkEinh(x, x.mb)}` : ''}</div>
+        ${!ez && x.gew ? `<div class="tk-gew">⚖️ Gewicht <b>${esc(kg3(x.gew))} kg</b></div>` : ''}
         ${x.bem ? `<div class="notiz">📝 ${esc(x.bem)}</div>` : ''}
         <div class="tk-status" data-tkst="${esc(x.id)}">${tkStatusHtml(x)}</div>
+        ${ez ? `<div class="tk-chips">${(x.liste || []).map((g, i) =>
+          `<button class="tk-chip" data-akt="tkEntnehmen" data-id="${esc(x.id)}" data-i="${i}" aria-label="${esc(kg3(g))} kg entnehmen">${esc(kg3(g))} kg <span>✕</span></button>`).join('')}</div>
+          ${(x.liste || []).length ? `<div class="leise klein">Gewicht antippen = ${x.en === 'Stück' ? 'dieses Stück' : 'diese Kiste'} entnehmen</div>` : ''}` : ''}
         <button class="link eigen-bearb" data-akt="tkBearb" data-id="${esc(x.id)}">✏️ Bearbeiten</button>
       </div>
       <div class="tk-rechts">
-        <div class="stepper">
+        ${ez ? `<button class="knopf tk-ein" data-akt="tkEinlagern" data-id="${esc(x.id)}">＋<br><small>einlagern</small></button>
+          <div class="tk-einh">${tkBest(x)} ${tkEinh(x, tkBest(x))}</div>`
+        : `<div class="stepper">
           <button data-akt="tkMinus" data-id="${esc(x.id)}" aria-label="eine Einheit weniger">−</button>
           <input data-tkbest="${esc(x.id)}" type="text" inputmode="decimal" value="${String(x.best || 0).replace('.', ',')}" aria-label="Bestand in Einheiten">
           <button data-akt="tkPlus" data-id="${esc(x.id)}" aria-label="eine Einheit mehr">+</button>
         </div>
-        <div class="tk-einh">Bestand (Einh.)</div>
+        <div class="tk-einh">Bestand (Einh.)</div>`}
       </div>
     </div>`;
 }
@@ -2332,7 +2364,7 @@ function tkKarteHtml(f) {
   return `<section class="karte kd-karte ${unter.length ? 'fehlt' : 'ok'}" id="tkKarte"><div class="karte-inhalt">
     <b>🧊 ${liste.length} TK-Artikel</b>${stand ? ` · zuletzt geändert ${esc(isoZuDe(stand).slice(0, 6))}` : ''}
     ${unter.length ? `<div class="kd-status rot-text"><b>${unter.length} unter Mindestbestand – nachbestellen:</b></div>
-      ${unter.map(x => `<div class="tk-nach"><span>${x.plu ? esc(x.plu) + ' ' : ''}${esc(x.n)}</span><b>${tkStatus(x).nach} ${einh(tkStatus(x).nach)}</b></div>`).join('')}`
+      ${unter.map(x => { const n = tkStatus(x).nach; return `<div class="tk-nach"><span>${x.plu ? esc(x.plu) + ' ' : ''}${esc(x.n)}</span><b>${n} ${tkEinh(x, n)}</b></div>`; }).join('')}`
       : '<div class="kd-status ok-text">✓ Alles über dem Mindestbestand</div>'}
     ${grenze.length ? `<div class="orange-text" style="margin-top:6px">🟠 ${grenze.length} genau auf Mindestbestand</div>` : ''}
     <button class="knopf" style="margin-top:10px" data-akt="tkDruck">🖨 Bestandsliste drucken / PDF</button>
@@ -2353,76 +2385,138 @@ function tkHtml(f) {
     ${leer ? `<p class="leer">Noch keine TK-Artikel.<br>Lege sie mit PLU-Nummer an, z. B. <b>8105 Matjes Doppelfilet</b> – 10 Stück je Einheit, Bestand 13, Mindestbestand 5.</p>` : ''}
     <div id="tkListe">${tkListeHtml(f)}</div>`;
 }
+/* Formular – bei „Einzelgewicht“ liegt die Gewichtsliste bis zum Speichern in UI.tkGew */
 function tkFormHtml(f, x) {
-  const e = x ? x.e : 'St';
+  const e = x ? x.e : 'St', ez = e === 'ez';
+  UI.tkGew = x && x.e === 'ez' ? [...(x.liste || [])] : [];
   return `
     <h2>${x ? 'TK-Artikel bearbeiten' : 'Neuer TK-Artikel'}</h2>
     <div class="feld-reihe">
       <label class="feld"><span>PLU (falls vorhanden)</span><input id="tk-plu" inputmode="numeric" value="${esc(x ? x.plu : '')}" autocomplete="off" placeholder="8105"></label>
       <label class="feld" style="flex:2.4"><span>Bezeichnung</span><input id="tk-n" value="${esc(x ? x.n : '')}" autocomplete="off" placeholder="Matjes Doppelfilet"></label>
     </div>
-    <div class="feld"><span>Einheit</span><div class="wege zwei">${[['St', 'Stück'], ['kg', 'kg']].map(([id, t]) =>
-      `<label class="weg"><input type="radio" name="tkE" value="${id}" ${e === id ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
-    <label class="feld"><span id="tk-inh-text">${e === 'kg' ? 'kg je Einheit (3 Stellen nach dem Komma, z. B. 2,500)' : 'Stück je Einheit'}</span>
-      <input id="tk-inh" inputmode="decimal" value="${x ? (x.e === 'kg' ? kg3(x.inh) : String(x.inh).replace('.', ',')) : ''}" autocomplete="off" placeholder="${e === 'kg' ? '2,500' : '10'}"></label>
-    <div class="feld-reihe">
-      <label class="feld"><span>Bestand (Einheiten)</span><input id="tk-best" inputmode="decimal" value="${x ? String(x.best || 0).replace('.', ',') : ''}" placeholder="13"></label>
-      <label class="feld"><span>Mindestbestand (Einh.)</span><input id="tk-mb" inputmode="decimal" value="${x ? String(x.mb || 0).replace('.', ',') : ''}" placeholder="5"></label>
+    <div class="feld"><span>Einheit</span><div class="wege drei">${[['St', 'Stück', 'je Einheit'], ['kg', 'kg', 'je Einheit'], ['ez', 'Einzel­gewicht', 'je Kiste/Stück']].map(([id, t, u]) =>
+      `<label class="weg"><input type="radio" name="tkE" value="${id}" ${e === id ? 'checked' : ''}><span>${t}<br><small>${u}</small></span></label>`).join('')}</div></div>
+    <div id="tk-fest" ${ez ? 'hidden' : ''}>
+      <label class="feld"><span id="tk-inh-text">${e === 'kg' ? 'kg je Einheit (3 Stellen nach dem Komma, z. B. 2,500)' : 'Stück je Einheit'}</span>
+        <input id="tk-inh" inputmode="decimal" value="${x && !ez && x.inh ? (x.e === 'kg' ? kg3(x.inh) : String(x.inh).replace('.', ',')) : ''}" autocomplete="off" placeholder="${e === 'kg' ? '2,500' : '10'}"></label>
+      <label class="feld"><span>Bestand (Einheiten)</span><input id="tk-best" inputmode="decimal" value="${x && !ez ? String(x.best || 0).replace('.', ',') : ''}" placeholder="13"></label>
+      <label class="feld"><span>Gewicht in kg (freiwillig, 3 Stellen nach dem Komma)</span>
+        <input id="tk-gew" inputmode="decimal" value="${x && x.gew ? kg3(x.gew) : ''}" autocomplete="off" placeholder="z. B. 3,456"></label>
     </div>
-    <label class="feld"><span>Gewicht in kg (freiwillig, 3 Stellen nach dem Komma)</span>
-      <input id="tk-gew" inputmode="decimal" value="${x && x.gew ? kg3(x.gew) : ''}" autocomplete="off" placeholder="z. B. 3,456"></label>
+    <div id="tk-ez" ${ez ? '' : 'hidden'}>
+      <div class="feld"><span>Was wird gezählt?</span><div class="wege zwei">${['Kiste', 'Stück'].map(t =>
+        `<label class="weg"><input type="radio" name="tkEN" value="${t}" ${(x && x.en || 'Kiste') === t ? 'checked' : ''}><span>${t === 'Kiste' ? 'Kisten' : 'Stück'}</span></label>`).join('')}</div></div>
+      <div class="feld"><span>Gewicht vom Etikett (kg, 3 Stellen nach dem Komma)</span>
+        <div class="tk-gew-neu"><input id="tk-neu-gew" inputmode="decimal" autocomplete="off" placeholder="z. B. 4,532"><button class="knopf" data-akt="tkGewAdd">＋ hinzufügen</button></div></div>
+      <div id="tk-gewliste" class="tk-chips">${tkGewListeHtml()}</div>
+    </div>
+    <label class="feld"><span>Mindestbestand (<span id="tk-mb-einh">${ez ? ((x && x.en) === 'Stück' ? 'Stück' : 'Kisten') : 'Einheiten'}</span>)</span>
+      <input id="tk-mb" inputmode="decimal" value="${x && x.mb ? String(x.mb).replace('.', ',') : ''}" placeholder="5"></label>
     <label class="feld"><span>Bemerkung (freiwillig)</span><textarea id="tk-bem" rows="2" placeholder="z. B. gehört nicht ins TK-Sortiment, Rest aus Aktion">${esc(x && x.bem || '')}</textarea></label>
-    <p class="leise klein" id="tk-vorschau" style="margin:8px 2px 0">${tkVorschau()}</p>
+    <p class="leise klein" id="tk-vorschau" style="margin:8px 2px 0"></p>
     <button class="knopf ok" style="margin-top:14px" data-akt="tkSpeichern" data-id="${esc(x ? x.id : '')}">✓ Speichern</button>
     ${x ? `<div class="klein-aktionen"><button class="link rot" data-akt="tkLoeschen" data-id="${esc(x.id)}">Artikel löschen</button></div>` : ''}`;
+}
+function tkGewListeHtml() {
+  return (UI.tkGew || []).length
+    ? UI.tkGew.map((g, i) => `<button class="tk-chip" data-akt="tkGewDel" data-i="${i}" aria-label="${esc(kg3(g))} kg entfernen">${esc(kg3(g))} kg <span>✕</span></button>`).join('')
+    : '<span class="leise klein">Noch keine Gewichte – oben eintippen und „＋ hinzufügen“ (oder Enter).</span>';
 }
 function tkVorschau() {
   const v = id => { const el = $(id); return el ? el.value : ''; };
   const e = ($('input[name=tkE]:checked') || {}).value;
   if (!e) return '';
+  if (e === 'ez') {
+    const x = { e: 'ez', liste: UI.tkGew || [], en: ($('input[name=tkEN]:checked') || {}).value || 'Kiste' };
+    return x.liste.length ? `→ ${tkMengeText(x)}` : '';
+  }
   const inh = e === 'kg' ? parseKg(v('#tk-inh')) : parseZahl(v('#tk-inh')), best = parseZahl(v('#tk-best')) || 0;
   if (!(inh > 0)) return '';
   return `→ 1 Einheit = <b>${e === 'kg' ? kg3(inh) + ' kg' : zahlKurz(inh) + ' Stück'}</b> · Bestand ${zahlKurz(best)} ${einh(best)} = <b>${esc(tkInhalt({ e, inh }, best))}</b>`;
 }
+function tkFormAktualisieren() {
+  const e = ($('input[name=tkE]:checked') || {}).value || 'St', ez = e === 'ez';
+  const fest = $('#tk-fest'); if (fest) fest.hidden = ez;
+  const ezb = $('#tk-ez'); if (ezb) ezb.hidden = !ez;
+  const l = $('#tk-inh-text'); if (l) l.textContent = e === 'kg' ? 'kg je Einheit (3 Stellen nach dem Komma, z. B. 2,500)' : 'Stück je Einheit';
+  const i = $('#tk-inh'); if (i) i.placeholder = e === 'kg' ? '2,500' : '10';
+  const m = $('#tk-mb-einh'); if (m) m.textContent = ez ? (($('input[name=tkEN]:checked') || {}).value === 'Stück' ? 'Stück' : 'Kisten') : 'Einheiten';
+  const gl = $('#tk-gewliste'); if (gl) gl.innerHTML = tkGewListeHtml();
+  const v = $('#tk-vorschau'); if (v) v.innerHTML = tkVorschau();
+}
+function tkGewHinzu() {
+  const inp = $('#tk-neu-gew');
+  if (!inp) return;
+  const g = parseKg(inp.value);
+  if (!(g > 0)) { toast('Bitte ein Gewicht eintippen, z. B. 4,532.'); inp.focus(); return; }
+  (UI.tkGew ||= []).push(runde(g));
+  inp.value = ''; inp.focus();
+  tkFormAktualisieren();
+}
 function tkSpeichern(f, id) {
   const plu = $('#tk-plu').value.trim(), n = $('#tk-n').value.trim(), e = ($('input[name=tkE]:checked') || {}).value || 'St';
   if (!n) { toast('Bitte eine Bezeichnung eintragen.'); $('#tk-n').focus(); return; }
-  let inh = e === 'kg' ? parseKg($('#tk-inh').value) : parseZahl($('#tk-inh').value);
-  if (!(inh > 0)) { toast(e === 'kg' ? 'Bitte kg je Einheit eintragen, z. B. 2,500.' : 'Bitte Stück je Einheit eintragen.'); $('#tk-inh').focus(); return; }
-  inh = Math.round(inh * 1000) / 1000;
-  const zahl = s => { const z = parseZahl(s); return z > 0 ? Math.round(z * 1000) / 1000 : 0; };
-  const best = zahl($('#tk-best').value), mb = zahl($('#tk-mb').value);
-  const gw = parseKg($('#tk-gew').value), gew = gw > 0 ? Math.round(gw * 1000) / 1000 : 0, bem = $('#tk-bem').value.trim();
+  const neuGew = $('#tk-neu-gew') && parseKg($('#tk-neu-gew').value);
+  if (e === 'ez' && neuGew > 0) (UI.tkGew ||= []).push(runde(neuGew));   /* eingetippt, aber „＋“ vergessen */
+  const zahl = s => { const z = parseZahl(s); return z > 0 ? runde(z) : 0; };
+  const mb = zahl($('#tk-mb').value), bem = $('#tk-bem').value.trim();
+  let inh = 0, best = 0, gew = 0, liste, en;
+  if (e === 'ez') {
+    liste = [...(UI.tkGew || [])]; en = ($('input[name=tkEN]:checked') || {}).value || 'Kiste';
+  } else {
+    inh = e === 'kg' ? parseKg($('#tk-inh').value) : parseZahl($('#tk-inh').value);
+    if (!(inh > 0)) { toast(e === 'kg' ? 'Bitte kg je Einheit eintragen, z. B. 2,500.' : 'Bitte Stück je Einheit eintragen.'); $('#tk-inh').focus(); return; }
+    inh = runde(inh); best = zahl($('#tk-best').value);
+    const gw = parseKg($('#tk-gew').value); gew = gw > 0 ? runde(gw) : 0;
+  }
   const doppelt = plu && tkListe(f).find(x => x.plu === plu && x.id !== id);
   if (doppelt && !confirm(`PLU ${plu} gibt es schon („${doppelt.n}“). Trotzdem speichern?`)) return;
   const alt = (S.tk[f.id] || {})[id];
-  const neu = { id: id || 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: Date.now(), plu, n, e, inh, best, mb,
-                stand: !alt || alt.best !== best ? heuteIso() : alt.stand || heuteIso(), gew, bem };
+  const neu = { id: id || 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: Date.now(), plu, n, e, inh, best, mb, gew, bem };
+  if (e === 'ez') { neu.liste = liste; neu.en = en; }
+  const geaendert = !alt || tkBest(alt) !== tkBest(neu) || (e === 'ez' && JSON.stringify(alt.liste || []) !== JSON.stringify(liste));
+  neu.stand = geaendert ? heuteIso() : alt.stand || heuteIso();
   (S.tk[f.id] ||= {})[neu.id] = neu;
+  UI.tkGew = [];
   speichern(); schliesseOverlay(); neuZeichnen(); toast(alt ? 'Gespeichert ✓' : `„${n}“ angelegt ✓`);
+}
+function tkNachAenderung(f, x) {
+  const z = $(`[data-tk="${x.id}"]`);
+  if (z && x.e === 'ez') z.outerHTML = tkZeileHtml(x);
+  else if (z) { z.className = 'tk-zeile ' + tkStatus(x).st; const st = $(`[data-tkst="${x.id}"]`); if (st) st.innerHTML = tkStatusHtml(x); }
+  const inp = $(`[data-tkbest="${x.id}"]`); if (inp && document.activeElement !== inp) inp.value = String(x.best || 0).replace('.', ',');
+  const k = $('#tkKarte'); if (k) k.outerHTML = tkKarteHtml(f);
+  const m = $('[data-tkzahl]'); if (m) { const n = tkUnter(f).length; m.textContent = n; m.hidden = !n; }
 }
 function tkBestand(f, id, best) {
   const x = (S.tk[f.id] || {})[id];
-  if (!x) return;
+  if (!x || x.e === 'ez') return;
   const vorher = x.best || 0;
-  x.best = Math.max(0, Math.round(best * 1000) / 1000); x.t = Date.now(); x.stand = heuteIso();
+  x.best = Math.max(0, runde(best)); x.t = Date.now(); x.stand = heuteIso();
   speichern();
   if (x.gew && x.best !== vorher) toast(`Gewicht von „${x.n}“ noch anpassen? → ✏️ Bearbeiten`);
-  const z = $(`[data-tk="${id}"]`);
-  if (z) { z.className = 'tk-zeile ' + tkStatus(x).st; const st = $(`[data-tkst="${id}"]`); if (st) st.innerHTML = tkStatusHtml(x); }
-  const inp = $(`[data-tkbest="${id}"]`); if (inp && document.activeElement !== inp) inp.value = String(x.best).replace('.', ',');
-  const k = $('#tkKarte'); if (k) k.outerHTML = tkKarteHtml(f);
-  const m = $('[data-tkzahl]'); if (m) { const n = tkUnter(f).length; m.textContent = n; m.hidden = !n; }
+  tkNachAenderung(f, x);
+}
+function tkEntnehmen(f, id, i) {
+  const x = (S.tk[f.id] || {})[id];
+  if (!x || !x.liste || x.liste[i] === undefined) return;
+  const g = x.liste[i], was = x.en === 'Stück' ? 'Stück' : 'Kiste';
+  if (!confirm(`${was} mit ${kg3(g)} kg aus „${x.n}“ entnehmen?`)) return;
+  x.liste.splice(i, 1); x.t = Date.now(); x.stand = heuteIso();
+  speichern(); tkNachAenderung(f, x);
+  toast(`${was} ${kg3(g)} kg entnommen – noch ${tkBest(x)} (${kg3(tkSumme(x))} kg)`);
 }
 function druckTkHtml(f) {
   const liste = tkListe(f);
   return `<div class="d-kopf"><div><div class="d-titel">TK-Bestandsliste</div><div>${esc(f.vollname || f.name)}</div></div><div>Stand: ${heuteDe()}</div></div>
     <div class="d-weg">${liste.length} Artikel · ${tkUnter(f).length} unter Mindestbestand</div>
     <table class="d-pos"><thead><tr><th>PLU</th><th>Bezeichnung</th><th class="r">je Einheit</th><th class="r">Bestand</th><th class="r">Menge</th><th class="r">MB</th><th class="r">nachbestellen</th></tr></thead>
-    <tbody>${liste.map(x => { const s = tkStatus(x); return `<tr><td>${esc(x.plu)}</td><td>${esc(x.n)}${x.gew ? ` <span class="d-klein">· Gewicht ${esc(kg3(x.gew))} kg</span>` : ''}${x.bem ? `<div class="d-klein">${esc(x.bem)}</div>` : ''}</td>
-      <td class="r">${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' St.'}</td><td class="m">${esc(zahlKurz(x.best || 0))}</td>
-      <td class="r">${esc(tkInhalt(x, x.best || 0))}</td><td class="r">${esc(zahlKurz(x.mb || 0))}</td><td class="m">${s.nach ? s.nach : ''}</td></tr>`; }).join('')}</tbody></table>
-    <div class="d-fuss">Bestand und Mindestbestand in Einheiten · erstellt mit der App „Bestellungen“</div>`;
+    <tbody>${liste.map(x => { const s = tkStatus(x), ez = x.e === 'ez'; return `<tr><td>${esc(x.plu)}</td><td>${esc(x.n)}${!ez && x.gew ? ` <span class="d-klein">· Gewicht ${esc(kg3(x.gew))} kg</span>` : ''}${ez && (x.liste || []).length
+        ? `<div class="d-klein">Einzelgewichte: ${x.liste.map(g => esc(kg3(g))).join(' · ')} kg</div>` : ''}${x.bem ? `<div class="d-klein">${esc(x.bem)}</div>` : ''}</td>
+      <td class="r">${ez ? 'Einzelgewicht' : x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' St.'}</td><td class="m">${esc(zahlKurz(tkBest(x)))}${ez ? ' ' + tkEinh(x, tkBest(x)) : ''}</td>
+      <td class="r">${esc(tkInhalt(x, tkBest(x)))}</td><td class="r">${x.mb ? esc(zahlKurz(x.mb)) : ''}</td><td class="m">${s.nach ? s.nach : ''}</td></tr>`; }).join('')}</tbody></table>
+    <div class="d-fuss">Bestand und Mindestbestand in Einheiten (Kisten/Stück) · erstellt mit der App „Bestellungen“</div>`;
 }
 
 /* Kontakt – vorgegebene Einträge (App + Stammdaten) mit eigenen Änderungen, dazu die eigenen Einträge */
@@ -2675,7 +2769,8 @@ function hilfeHtml() {
       <p><b>Eigene Artikel</b> (z. B. Karpfen über den Bestpreis) legst du unter Artikel ganz unten an. Ändern – Gebinde-Inhalt, Einheit, Liefertag, rotes Blatt – mit <b>✏️ Bearbeiten</b> direkt am Artikel oder unten in der Liste „Deine eigenen Artikel“.</p></details>
     <details><summary>🧊 Rasting – TK-Bestandsliste</summary>
       <p>Reiter <b>TK</b> › <b>＋ TK-Artikel anlegen</b>: PLU, Bezeichnung, Einheit <b>Stück</b> oder <b>kg</b> (3 Stellen nach dem Komma, z. B. 2,500), Inhalt je Einheit, Bestand und Mindestbestand – beides in Einheiten. Beispiel: 8105 Matjes Doppelfilet, 10 Stück je Einheit, Bestand 13, MB 5.</p>
-      <p>Freiwillig: <b>Gewicht in kg</b> (z. B. bei Einzelstücken wie Thunfischfilets) und eine <b>Bemerkung</b>. PLU kann auch leer bleiben – solche Artikel stehen am Ende.</p>
+      <p><b>Einzelgewicht</b> – für Kisten (oder Stücke) mit unterschiedlichem Gewicht: jede Kiste mit dem Gewicht vom Etikett eintippen (Enter oder „＋ hinzufügen“). Die App zählt Kisten und Gesamtgewicht selbst. In der Liste: <b>＋ einlagern</b> für neue Kisten, ein <b>Gewicht antippen</b> = genau diese Kiste entnehmen. Der Mindestbestand zählt in Kisten bzw. Stück.</p>
+      <p>Freiwillig: <b>Gewicht in kg</b> (bei Stück/kg) und eine <b>Bemerkung</b>. PLU kann auch leer bleiben – solche Artikel stehen am Ende.</p>
       <p>Den Bestand änderst du mit <b>−</b> / <b>+</b> oder tippst die Zahl direkt ein. Die App rechnet die Menge aus (13 Einheiten = 130 Stück) und merkt sich das Datum.</p>
       <p>Unter dem Mindestbestand wird der Artikel <b>rot</b> mit „… nachbestellen“, genau auf dem Mindestbestand <b>orange</b>. Oben steht die Nachbestell-Liste, am Reiter und auf der Kachel die Zahl. <b>Bestandsliste drucken</b> gibt alles als Tabelle aus – praktisch zum Bestellen.</p></details>
     <details><summary>👥 Rasting – Kundenbestellungen (Wunschzettel)</summary>
@@ -2927,8 +3022,8 @@ document.addEventListener('click', e => {
       $('#druck').innerHTML = druckAbholHtml(f);
       window.print();
       break;
-    case 'tkNeu': zeigeOverlay(tkFormHtml(f, null)); { const p = $('#tk-plu'); if (p) p.focus(); } break;
-    case 'tkBearb': { const x = (S.tk[f.id] || {})[el.dataset.id]; if (x) zeigeOverlay(tkFormHtml(f, x)); break; }
+    case 'tkNeu': zeigeOverlay(tkFormHtml(f, null)); tkFormAktualisieren(); { const p = $('#tk-plu'); if (p) p.focus(); } break;
+    case 'tkBearb': { const x = (S.tk[f.id] || {})[el.dataset.id]; if (x) { zeigeOverlay(tkFormHtml(f, x)); tkFormAktualisieren(); } break; }
     case 'tkSpeichern': tkSpeichern(f, el.dataset.id); break;
     case 'tkLoeschen': {
       const x = (S.tk[f.id] || {})[el.dataset.id];
@@ -2936,6 +3031,14 @@ document.addEventListener('click', e => {
         delete S.tk[f.id][x.id]; (S.geloescht ||= []).push(String(x.id));
         speichern(); schliesseOverlay(); neuZeichnen(); toast('Gelöscht');
       }
+      break;
+    }
+    case 'tkGewAdd': tkGewHinzu(); break;
+    case 'tkGewDel': if (UI.tkGew) { UI.tkGew.splice(+el.dataset.i, 1); tkFormAktualisieren(); } break;
+    case 'tkEntnehmen': tkEntnehmen(f, el.dataset.id, +el.dataset.i); break;
+    case 'tkEinlagern': {
+      const x = (S.tk[f.id] || {})[el.dataset.id];
+      if (x) { zeigeOverlay(tkFormHtml(f, x)); tkFormAktualisieren(); const i = $('#tk-neu-gew'); if (i) i.focus(); }
       break;
     }
     case 'tkPlus': case 'tkMinus': {
@@ -2994,12 +3097,7 @@ document.addEventListener('change', e => {
   const t = e.target, f = UI.firma;
   if (t.matches('[data-menge]')) { setMenge(f, t.dataset.nr, t.value); return; }
   if (t.matches('[data-nurmin]')) { UI.nurMin = t.checked; renderListe(); return; }
-  if (t.name === 'tkE') {
-    const l = $('#tk-inh-text'); if (l) l.textContent = t.value === 'kg' ? 'kg je Einheit (3 Stellen nach dem Komma, z. B. 2,500)' : 'Stück je Einheit';
-    const i = $('#tk-inh'); if (i) i.placeholder = t.value === 'kg' ? '2,500' : '10';
-    const v = $('#tk-vorschau'); if (v) v.innerHTML = tkVorschau();
-    return;
-  }
+  if (t.name === 'tkE' || t.name === 'tkEN') { tkFormAktualisieren(); return; }
   if (t.id === 'ea-pe') { const v = $('#ea-vorschau'); if (v) v.innerHTML = eaVorschau(parseZahl($('#ea-inh').value), t.value); return; }
   if (t.matches('[data-sichtbar]')) {
     setSichtbar(f, t.dataset.nr, t.checked);
@@ -3029,7 +3127,10 @@ document.addEventListener('change', e => {
   }
   if (t.id === 'verSel') { const l = $('#verNeu'); if (l) l.innerHTML = neuerungenHtml(t.value); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#overlay').hidden) schliesseOverlay(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#overlay').hidden) schliesseOverlay();
+  if (e.key === 'Enter' && e.target.id === 'tk-neu-gew') { e.preventDefault(); tkGewHinzu(); }
+});
 /* Zahlenfeld beim Antippen komplett markieren – so ersetzt die neue Zahl die alte */
 document.addEventListener('focusin', e => { if (e.target.matches('[data-menge],[data-kfm],[data-min],[data-ist],[data-tkbest]')) setTimeout(() => e.target.select(), 0); });
 
