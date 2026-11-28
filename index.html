@@ -169,6 +169,20 @@ details.hist.storniert summary > b{text-decoration:line-through;opacity:.7}
 .marke.rot{background:var(--rot);color:#fff}
 .eigen-bearb{display:inline-block;margin-top:4px;font-size:14px;padding:4px 0}
 .eigen-zeile{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;border:1px solid var(--linie);border-radius:12px;background:var(--karte);padding:10px 12px;margin-top:6px;color:var(--text);font-size:15.5px;font-weight:600}
+.reiter.fuenf a{flex:1 1 auto;font-size:14px;padding:9px 1px 10px}
+.reiter.fuenf .marke{min-width:18px;height:18px;font-size:11.5px;padding:0 5px}
+.orange-text{color:#c96a00}
+.tk-zeile{display:flex;align-items:flex-start;gap:10px;padding:12px 12px 10px 14px;border-top:1px solid var(--linie)}
+.tk-zeile:first-child{border-top:0}
+.tk-zeile .art-text{flex:1;min-width:0}
+.tk-zeile.unter{box-shadow:inset 4px 0 0 var(--rot)}
+.tk-zeile.grenze{box-shadow:inset 4px 0 0 #e8890c}
+.tk-status{font-size:13.5px;margin-top:3px;line-height:1.45}
+.tk-rechts{display:flex;flex-direction:column;align-items:center;flex:none}
+.tk-rechts .stepper input{width:50px;font-size:17px;font-weight:700;text-align:center;color:var(--text);background:transparent}
+.tk-einh{font-size:11.5px;color:var(--leise);font-weight:600;margin-top:3px}
+.tk-nach{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--linie);font-size:14.5px}
+.wege.zwei{grid-template-columns:1fr 1fr}
 .eigen-zeile small{color:var(--leise);font-weight:400;font-size:13px;margin-top:2px}
 .pos{display:flex;align-items:center;gap:10px;padding:11px 12px 11px 14px;border-top:1px solid var(--linie)}
 .pos:first-child{border-top:0}
@@ -394,8 +408,14 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.11';
 const VERSIONEN = [
+  { v: '1.11', datum: '28.11.2026', neu: [
+    'Rasting: neuer Reiter „TK“ – Bestandsliste für Tiefkühlware. Artikel legst du selbst an: PLU, Bezeichnung, Einheit kg (3 Stellen nach dem Komma) oder Stück, Inhalt je Einheit, Bestand und Mindestbestand in Einheiten',
+    'Bestand mit − / + oder direkt eintippen; die App rechnet die Menge aus (z. B. 13 Einheiten = 130 Stück) und merkt sich das Datum',
+    'Unter Mindestbestand: rot mit „… nachbestellen“, genau auf Mindestbestand: orange; Übersicht oben, Zahl am Reiter und auf der Kachel',
+    'TK-Bestandsliste drucken / als PDF; Abgleich zwischen iPhone und iPad',
+  ]},
   { v: '1.10', datum: '25.11.2026', neu: [
     'Rasting – eigene Artikel: ✏️ „Bearbeiten“ steht jetzt direkt am Artikel (nicht mehr nur im Bearbeiten-Modus) und unten in der Liste „Deine eigenen Artikel“',
     'Im Bearbeiten-Fenster: Gebinde-Inhalt und Einheit (kg, Stück, Packung) mit Vorschau „1 Gebinde = …“, dazu Liefertag und rotes Blatt',
@@ -913,7 +933,7 @@ const FIRMEN = [
 const SPEICHER_KEY = 'bestellungen.daten.v1';
 function leererZustand() {
   return { mengen: {}, aus: {}, kopf: {}, kontaktExtra: {}, kontaktAend: {}, minbestand: {}, zaehlung: {}, historie: {}, offen: {}, preise: {}, letzterWeg: {}, letzterBesteller: '',
-           geloescht: [], zeit: {}, eigene: {}, gesendet: {}, kunden: {} };
+           geloescht: [], zeit: {}, eigene: {}, gesendet: {}, kunden: {}, tk: {} };
 }
 function laden() {
   try {
@@ -933,7 +953,7 @@ const SYNC_KEY = 'bestellungen.sync';
 let SY = {};
 try { SY = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}') || {}; } catch (e) { SY = {}; }
 let SNAP = null, syTimer = null, syLaeuft = false, syNochmal = false;
-const UI = { firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '' };
+const UI = { tkSuche: '', firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '' };
 
 /* ---------- 4. Hilfsfunktionen ---------- */
 const $  = (s, r = document) => r.querySelector(s);
@@ -1205,7 +1225,7 @@ function track() {
   SNAP = neu;
 }
 function syncDaten() {
-  const d = { app: 'bestellungen', format: 1, zeit: S.zeit || {}, historie: S.historie || {}, geloescht: S.geloescht || [], kunden: S.kunden || {} };
+  const d = { app: 'bestellungen', format: 1, zeit: S.zeit || {}, historie: S.historie || {}, geloescht: S.geloescht || [], kunden: S.kunden || {}, tk: S.tk || {} };
   for (const t of TEILE) d[t] = S[t] || {};
   for (const g of GLOBAL) d[g] = S[g];
   return d;
@@ -1242,25 +1262,27 @@ function mergeSync(L, R) {
     const liste = [...m.values()].sort(histSort).slice(0, 60);
     if (liste.length) out.historie[id] = liste;
   }
-  /* Kundenbestellungen: Vereinigung je Eintrag, der neuere Stand gewinnt, gelöschte bleiben gelöscht */
-  out.kunden = {};
-  const lk = L.kunden || {}, rk = R.kunden || {};
-  for (const fid of new Set([...Object.keys(lk), ...Object.keys(rk)])) {
-    const a = lk[fid] || {}, b = rk[fid] || {}, m = {};
-    for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (weg.has(String(id))) continue;
-      const x = a[id], y = b[id];
-      m[id] = !x ? y : !y ? x : ((y.t || 0) > (x.t || 0) ? y : x);
+  /* Kundenbestellungen und TK-Liste: Vereinigung je Eintrag, der neuere Stand gewinnt, gelöschte bleiben gelöscht */
+  for (const teil of ['kunden', 'tk']) {
+    out[teil] = {};
+    const lk = L[teil] || {}, rk = R[teil] || {};
+    for (const fid of new Set([...Object.keys(lk), ...Object.keys(rk)])) {
+      const a = lk[fid] || {}, b = rk[fid] || {}, m = {};
+      for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        if (weg.has(String(id))) continue;
+        const x = a[id], y = b[id];
+        m[id] = !x ? y : !y ? x : ((y.t || 0) > (x.t || 0) ? y : x);
+      }
+      if (Object.keys(m).length) out[teil][fid] = m;
     }
-    if (Object.keys(m).length) out.kunden[fid] = m;
   }
   return out;
 }
-const inhalt = d => { const n = mergeSync(d, d); return canon([TEILE.map(t => n[t]), GLOBAL.map(g => n[g] ?? null), n.historie, n.geloescht, n.zeit, n.kunden]); };
+const inhalt = d => { const n = mergeSync(d, d); return canon([TEILE.map(t => n[t]), GLOBAL.map(g => n[g] ?? null), n.historie, n.geloescht, n.zeit, n.kunden, n.tk]); };
 function applySync(m) {
   for (const t of TEILE) S[t] = m[t] || {};
   S.letzterWeg = m.letzterWeg || {}; S.letzterBesteller = m.letzterBesteller || '';
-  S.historie = m.historie || {}; S.geloescht = m.geloescht || []; S.zeit = m.zeit || {}; S.kunden = m.kunden || {};
+  S.historie = m.historie || {}; S.geloescht = m.geloescht || []; S.zeit = m.zeit || {}; S.kunden = m.kunden || {}; S.tk = m.tk || {};
   try { localStorage.setItem(SPEICHER_KEY, JSON.stringify(S)); } catch (e) { /* egal */ }
   SNAP = schnappschuss();
 }
@@ -1457,25 +1479,27 @@ function renderKopf() {
         <div class="kopf-unter">${f ? esc(f.untertitel) : 'Lieferanten & Bestellzettel'}</div></div>
       <button class="rund" data-akt="hilfe" aria-label="Hilfe">ℹ</button>
     </div>
-    ${f ? `<nav class="reiter">
+    ${f ? `<nav class="reiter ${reiterVon(f).length > 4 ? 'fuenf' : ''}">
       ${reiterVon(f).map(([id, t]) => {
         const kz = id === 'kunden' ? aktiveKunden(f).length : 0;
         return `<a href="#/${f.id}/${id}" class="${UI.reiter === id ? 'aktiv' : ''}" data-reiter="${id}">${t}${id === 'bestellung'
           ? ` <span class="marke" data-reiterzahl ${n ? '' : 'hidden'}>${n}</span>` : ''}${id === 'kunden'
-          ? ` <span class="marke" data-kundenzahl ${kz ? '' : 'hidden'}>${kz}</span>` : ''}</a>`; }).join('')}
+          ? ` <span class="marke" data-kundenzahl ${kz ? '' : 'hidden'}>${kz}</span>` : ''}${id === 'tk'
+          ? ` <span class="marke rot" data-tkzahl ${tkUnter(f).length ? '' : 'hidden'}>${tkUnter(f).length}</span>` : ''}</a>`; }).join('')}
     </nav>` : ''}
     ${UI.neueVersion ? `<div class="update-leiste"><span>🔄 Version <b>${esc(UI.neueVersion)}</b> ist da.</span>
       <button class="update-knopf" data-akt="neuLaden">Jetzt laden</button></div>` : ''}`;
 }
 
 const reiterVon = f => f.saison
-  ? [['produkte', 'Artikel'], ['kunden', 'Kunden'], ['bestellung', 'Bestellung'], ['kontakt', 'Kontakt']]
+  ? [['produkte', 'Artikel'], ['kunden', 'Kunden'], ['bestellung', 'Bestellung'], ['tk', 'TK'], ['kontakt', 'Kontakt']]
   : [['produkte', 'Produkte'], ['bestellung', 'Bestellzettel'], ['kontakt', 'Kontakt']];
 function render() {
   renderKopf();
   const f = UI.firma, app = $('#app');
   if (!f) app.innerHTML = startHtml();
   else if (UI.reiter === 'kunden') app.innerHTML = kundenHtml(f);
+  else if (UI.reiter === 'tk') app.innerHTML = tkHtml(f);
   else if (UI.reiter === 'bestellung') app.innerHTML = bestellungHtml(f);
   else if (UI.reiter === 'kontakt') app.innerHTML = kontaktHtml(f);
   else { app.innerHTML = produkteHtml(f); renderListe(); }
@@ -1506,7 +1530,7 @@ function kachelHtml(f) {
           <span class="k-name">${esc(f.name)}</span>
           <span class="k-unter">${esc(f.untertitel)}</span>
           <span class="k-info">${f.saison
-            ? `${ges} Artikel${aktiveKunden(f).length ? ` · 👥 ${aktiveKunden(f).length} Kunden` : ''}<br>${gs ? `✓ per MDE gesendet ${esc(gs.datum)}` : `📟 Abgabe ${esc(f.fristText)} · ${esc(fristRest(f))}`}`
+            ? `${ges} Artikel${aktiveKunden(f).length ? ` · 👥 ${aktiveKunden(f).length} Kunden` : ''}${tkUnter(f).length ? `<br><b class="rot-text">🧊 TK: ${tkUnter(f).length} unter Mindestbestand</b>` : ''}<br>${gs ? `✓ per MDE gesendet ${esc(gs.datum)}` : `📟 Abgabe ${esc(f.fristText)} · ${esc(fristRest(f))}`}`
             : `${aus ? `${ges - aus} von ${ges} Produkten sichtbar` : `${ges} Produkte`}${unterMin(f).length ? `<br><b class="rot-text">📋 ${unterMin(f).length} unter Mindestbestand</b>` : ''}${letzte ? `<br>zuletzt bestellt ${esc(letzte.datum)}${letzte.weg ? ' per ' + wegName(letzte.weg) : ''}${letzte.status === 'geliefert' ? ' · ✓ geliefert'
               : letzte.status === 'storniert' ? ' · ✕ storniert' : ' · ⏳ Lieferung offen'}` : ''}`}</span>
         </span>
@@ -2250,6 +2274,144 @@ function druckAbholHtml(f) {
   return html + `<div class="d-fuss">erstellt mit der App „Bestellungen“ · nach der Saison bitte vernichten</div>`;
 }
 
+/* ---------- Rasting: TK-Bestandsliste (Tiefkühlware, selbst angelegt) ----------
+   je Artikel { id, t, plu, n, e: 'kg'|'St', inh (je Einheit), best (Einheiten), mb (Mindestbestand in Einheiten), stand } */
+const kg3 = x => Number(x || 0).toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const tkInhalt = (x, n) => x.e === 'kg' ? kg3(n * x.inh) + ' kg' : zahlKurz(Math.round(n * x.inh * 1000) / 1000) + ' Stück';
+const tkListe = f => Object.values(S.tk[f.id] || {}).sort((a, b) =>
+  (parseInt(a.plu, 10) || 1e9) - (parseInt(b.plu, 10) || 1e9) || String(a.plu).localeCompare(String(b.plu)) || a.n.localeCompare(b.n, 'de'));
+function tkStatus(x) {
+  const best = x.best || 0, mb = x.mb || 0;
+  if (mb > 0 && best < mb) return { st: 'unter', nach: Math.ceil(Math.round((mb - best) * 1000) / 1000 - 1e-9) };
+  if (mb > 0 && best === mb) return { st: 'grenze', nach: 0 };
+  return { st: 'ok', nach: 0 };
+}
+const tkUnter = f => tkListe(f).filter(x => tkStatus(x).st === 'unter');
+/* kg mit drei Nachkommastellen: „1.250“ ohne Komma ist hier 1,250 kg, nicht 1250 */
+const parseKg = v => { v = String(v || '').trim(); if (!v.includes(',')) v = v.replace('.', ','); return parseZahl(v); };
+const einh = n => n === 1 ? 'Einheit' : 'Einheiten';
+function tkStatusHtml(x) {
+  const s = tkStatus(x), stand = x.stand ? ` · Stand ${esc(isoZuDe(x.stand).slice(0, 6))}` : '';
+  const ges = `= ${esc(tkInhalt(x, x.best || 0))}`;
+  if (s.st === 'unter') return `<span class="rot-text">🔴 ${ges} · unter MB → <b>${s.nach} ${einh(s.nach)} nachbestellen</b></span><span class="leise">${stand}</span>`;
+  if (s.st === 'grenze') return `<span class="orange-text">🟠 ${ges} · genau auf Mindestbestand</span><span class="leise">${stand}</span>`;
+  return `<span class="leise">${ges}${x.mb ? ' · ✓ über MB' : ''}${stand}</span>`;
+}
+function tkZeileHtml(x) {
+  const s = tkStatus(x);
+  return `
+    <div class="tk-zeile ${s.st}" data-tk="${esc(x.id)}">
+      <div class="art-text">
+        <div class="a-name">${x.plu ? `<span class="artnr">${esc(x.plu)}</span> ` : ''}${esc(x.n)}</div>
+        <div class="info">${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' Stück'} je Einheit · MB ${esc(zahlKurz(x.mb || 0))} ${einh(x.mb)}</div>
+        <div class="tk-status" data-tkst="${esc(x.id)}">${tkStatusHtml(x)}</div>
+        <button class="link eigen-bearb" data-akt="tkBearb" data-id="${esc(x.id)}">✏️ Bearbeiten</button>
+      </div>
+      <div class="tk-rechts">
+        <div class="stepper">
+          <button data-akt="tkMinus" data-id="${esc(x.id)}" aria-label="eine Einheit weniger">−</button>
+          <input data-tkbest="${esc(x.id)}" type="text" inputmode="decimal" value="${String(x.best || 0).replace('.', ',')}" aria-label="Bestand in Einheiten">
+          <button data-akt="tkPlus" data-id="${esc(x.id)}" aria-label="eine Einheit mehr">+</button>
+        </div>
+        <div class="tk-einh">Bestand (Einh.)</div>
+      </div>
+    </div>`;
+}
+function tkKarteHtml(f) {
+  const liste = tkListe(f), unter = tkUnter(f), grenze = liste.filter(x => tkStatus(x).st === 'grenze');
+  if (!liste.length) return '<div id="tkKarte"></div>';
+  const stand = liste.map(x => x.stand || '').sort().pop();
+  return `<section class="karte kd-karte ${unter.length ? 'fehlt' : 'ok'}" id="tkKarte"><div class="karte-inhalt">
+    <b>🧊 ${liste.length} TK-Artikel</b>${stand ? ` · zuletzt geändert ${esc(isoZuDe(stand).slice(0, 6))}` : ''}
+    ${unter.length ? `<div class="kd-status rot-text"><b>${unter.length} unter Mindestbestand – nachbestellen:</b></div>
+      ${unter.map(x => `<div class="tk-nach"><span>${x.plu ? esc(x.plu) + ' ' : ''}${esc(x.n)}</span><b>${tkStatus(x).nach} ${einh(tkStatus(x).nach)}</b></div>`).join('')}`
+      : '<div class="kd-status ok-text">✓ Alles über dem Mindestbestand</div>'}
+    ${grenze.length ? `<div class="orange-text" style="margin-top:6px">🟠 ${grenze.length} genau auf Mindestbestand</div>` : ''}
+    <button class="knopf" style="margin-top:10px" data-akt="tkDruck">🖨 Bestandsliste drucken / PDF</button>
+  </div></section>`;
+}
+function tkListeHtml(f) {
+  const q = (UI.tkSuche || '').trim().toLowerCase();
+  const liste = tkListe(f).filter(x => !q || (x.plu + ' ' + x.n).toLowerCase().includes(q));
+  if (!liste.length) return q ? `<p class="leer klein">Nichts gefunden für „${esc(UI.tkSuche)}“.</p>` : '';
+  return `<section class="karte">${liste.map(tkZeileHtml).join('')}</section>`;
+}
+function tkHtml(f) {
+  const leer = !tkListe(f).length;
+  return `
+    ${leer ? '' : `<div class="werkzeug"><input id="tkSuche" type="search" placeholder="Suchen: PLU oder Name" value="${esc(UI.tkSuche || '')}" autocomplete="off"></div>`}
+    ${tkKarteHtml(f)}
+    <div class="aktionen"><button class="knopf haupt" data-akt="tkNeu">＋ TK-Artikel anlegen</button></div>
+    ${leer ? `<p class="leer">Noch keine TK-Artikel.<br>Lege sie mit PLU-Nummer an, z. B. <b>8105 Matjes Doppelfilet</b> – 10 Stück je Einheit, Bestand 13, Mindestbestand 5.</p>` : ''}
+    <div id="tkListe">${tkListeHtml(f)}</div>`;
+}
+function tkFormHtml(f, x) {
+  const e = x ? x.e : 'St';
+  return `
+    <h2>${x ? 'TK-Artikel bearbeiten' : 'Neuer TK-Artikel'}</h2>
+    <div class="feld-reihe">
+      <label class="feld"><span>PLU</span><input id="tk-plu" inputmode="numeric" value="${esc(x ? x.plu : '')}" autocomplete="off" placeholder="8105"></label>
+      <label class="feld" style="flex:2.4"><span>Bezeichnung</span><input id="tk-n" value="${esc(x ? x.n : '')}" autocomplete="off" placeholder="Matjes Doppelfilet"></label>
+    </div>
+    <div class="feld"><span>Einheit</span><div class="wege zwei">${[['St', 'Stück'], ['kg', 'kg']].map(([id, t]) =>
+      `<label class="weg"><input type="radio" name="tkE" value="${id}" ${e === id ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
+    <label class="feld"><span id="tk-inh-text">${e === 'kg' ? 'kg je Einheit (3 Stellen nach dem Komma, z. B. 2,500)' : 'Stück je Einheit'}</span>
+      <input id="tk-inh" inputmode="decimal" value="${x ? (x.e === 'kg' ? kg3(x.inh) : String(x.inh).replace('.', ',')) : ''}" autocomplete="off" placeholder="${e === 'kg' ? '2,500' : '10'}"></label>
+    <div class="feld-reihe">
+      <label class="feld"><span>Bestand (Einheiten)</span><input id="tk-best" inputmode="decimal" value="${x ? String(x.best || 0).replace('.', ',') : ''}" placeholder="13"></label>
+      <label class="feld"><span>Mindestbestand (Einh.)</span><input id="tk-mb" inputmode="decimal" value="${x ? String(x.mb || 0).replace('.', ',') : ''}" placeholder="5"></label>
+    </div>
+    <p class="leise klein" id="tk-vorschau" style="margin:8px 2px 0">${tkVorschau()}</p>
+    <button class="knopf ok" style="margin-top:14px" data-akt="tkSpeichern" data-id="${esc(x ? x.id : '')}">✓ Speichern</button>
+    ${x ? `<div class="klein-aktionen"><button class="link rot" data-akt="tkLoeschen" data-id="${esc(x.id)}">Artikel löschen</button></div>` : ''}`;
+}
+function tkVorschau() {
+  const v = id => { const el = $(id); return el ? el.value : ''; };
+  const e = ($('input[name=tkE]:checked') || {}).value;
+  if (!e) return '';
+  const inh = e === 'kg' ? parseKg(v('#tk-inh')) : parseZahl(v('#tk-inh')), best = parseZahl(v('#tk-best')) || 0;
+  if (!(inh > 0)) return '';
+  return `→ 1 Einheit = <b>${e === 'kg' ? kg3(inh) + ' kg' : zahlKurz(inh) + ' Stück'}</b> · Bestand ${zahlKurz(best)} ${einh(best)} = <b>${esc(tkInhalt({ e, inh }, best))}</b>`;
+}
+function tkSpeichern(f, id) {
+  const plu = $('#tk-plu').value.trim(), n = $('#tk-n').value.trim(), e = ($('input[name=tkE]:checked') || {}).value || 'St';
+  if (!plu) { toast('Bitte die PLU-Nummer eintragen.'); $('#tk-plu').focus(); return; }
+  if (!n) { toast('Bitte eine Bezeichnung eintragen.'); $('#tk-n').focus(); return; }
+  let inh = e === 'kg' ? parseKg($('#tk-inh').value) : parseZahl($('#tk-inh').value);
+  if (!(inh > 0)) { toast(e === 'kg' ? 'Bitte kg je Einheit eintragen, z. B. 2,500.' : 'Bitte Stück je Einheit eintragen.'); $('#tk-inh').focus(); return; }
+  inh = Math.round(inh * 1000) / 1000;
+  const zahl = s => { const z = parseZahl(s); return z > 0 ? Math.round(z * 1000) / 1000 : 0; };
+  const best = zahl($('#tk-best').value), mb = zahl($('#tk-mb').value);
+  const doppelt = tkListe(f).find(x => x.plu === plu && x.id !== id);
+  if (doppelt && !confirm(`PLU ${plu} gibt es schon („${doppelt.n}“). Trotzdem speichern?`)) return;
+  const alt = (S.tk[f.id] || {})[id];
+  const neu = { id: id || 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: Date.now(), plu, n, e, inh, best, mb,
+                stand: !alt || alt.best !== best ? heuteIso() : alt.stand || heuteIso() };
+  (S.tk[f.id] ||= {})[neu.id] = neu;
+  speichern(); schliesseOverlay(); neuZeichnen(); toast(alt ? 'Gespeichert ✓' : `„${n}“ angelegt ✓`);
+}
+function tkBestand(f, id, best) {
+  const x = (S.tk[f.id] || {})[id];
+  if (!x) return;
+  x.best = Math.max(0, Math.round(best * 1000) / 1000); x.t = Date.now(); x.stand = heuteIso();
+  speichern();
+  const z = $(`[data-tk="${id}"]`);
+  if (z) { z.className = 'tk-zeile ' + tkStatus(x).st; const st = $(`[data-tkst="${id}"]`); if (st) st.innerHTML = tkStatusHtml(x); }
+  const inp = $(`[data-tkbest="${id}"]`); if (inp && document.activeElement !== inp) inp.value = String(x.best).replace('.', ',');
+  const k = $('#tkKarte'); if (k) k.outerHTML = tkKarteHtml(f);
+  const m = $('[data-tkzahl]'); if (m) { const n = tkUnter(f).length; m.textContent = n; m.hidden = !n; }
+}
+function druckTkHtml(f) {
+  const liste = tkListe(f);
+  return `<div class="d-kopf"><div><div class="d-titel">TK-Bestandsliste</div><div>${esc(f.vollname || f.name)}</div></div><div>Stand: ${heuteDe()}</div></div>
+    <div class="d-weg">${liste.length} Artikel · ${tkUnter(f).length} unter Mindestbestand</div>
+    <table class="d-pos"><thead><tr><th>PLU</th><th>Bezeichnung</th><th class="r">je Einheit</th><th class="r">Bestand</th><th class="r">Menge</th><th class="r">MB</th><th class="r">nachbestellen</th></tr></thead>
+    <tbody>${liste.map(x => { const s = tkStatus(x); return `<tr><td>${esc(x.plu)}</td><td>${esc(x.n)}</td>
+      <td class="r">${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' St.'}</td><td class="m">${esc(zahlKurz(x.best || 0))}</td>
+      <td class="r">${esc(tkInhalt(x, x.best || 0))}</td><td class="r">${esc(zahlKurz(x.mb || 0))}</td><td class="m">${s.nach ? s.nach : ''}</td></tr>`; }).join('')}</tbody></table>
+    <div class="d-fuss">Bestand und Mindestbestand in Einheiten · erstellt mit der App „Bestellungen“</div>`;
+}
+
 /* Kontakt – vorgegebene Einträge (App + Stammdaten) mit eigenen Änderungen, dazu die eigenen Einträge */
 const kontaktSchluessel = x => x.typ + '|' + x.wert;
 function festeKontakte(f) {
@@ -2498,6 +2660,10 @@ function hilfeHtml() {
       <p>Der <b>Bestellzettel</b> sortiert alles nach Liefertagen, oben läuft der Countdown bis zur Abgabe (Fr 04.12., 12 Uhr). Nach dem Eintippen ins MDE: <b>📟 Per MDE gesendet</b>.</p>
       <p>Änderst du danach Mengen, zeigt die App die Differenz: 🔴 = nachbestellen, 🟠 = weniger als gesendet – mit Anruf-Knopf zu den Ansprechpartnern. Nach dem Telefonat <b>Änderungen telefonisch durchgegeben</b> antippen, dann steht es mit Gesprächspartner im Verlauf.</p>
       <p><b>Eigene Artikel</b> (z. B. Karpfen über den Bestpreis) legst du unter Artikel ganz unten an. Ändern – Gebinde-Inhalt, Einheit, Liefertag, rotes Blatt – mit <b>✏️ Bearbeiten</b> direkt am Artikel oder unten in der Liste „Deine eigenen Artikel“.</p></details>
+    <details><summary>🧊 Rasting – TK-Bestandsliste</summary>
+      <p>Reiter <b>TK</b> › <b>＋ TK-Artikel anlegen</b>: PLU, Bezeichnung, Einheit <b>Stück</b> oder <b>kg</b> (3 Stellen nach dem Komma, z. B. 2,500), Inhalt je Einheit, Bestand und Mindestbestand – beides in Einheiten. Beispiel: 8105 Matjes Doppelfilet, 10 Stück je Einheit, Bestand 13, MB 5.</p>
+      <p>Den Bestand änderst du mit <b>−</b> / <b>+</b> oder tippst die Zahl direkt ein. Die App rechnet die Menge aus (13 Einheiten = 130 Stück) und merkt sich das Datum.</p>
+      <p>Unter dem Mindestbestand wird der Artikel <b>rot</b> mit „… nachbestellen“, genau auf dem Mindestbestand <b>orange</b>. Oben steht die Nachbestell-Liste, am Reiter und auf der Kachel die Zahl. <b>Bestandsliste drucken</b> gibt alles als Tabelle aus – praktisch zum Bestellen.</p></details>
     <details><summary>👥 Rasting – Kundenbestellungen (Wunschzettel)</summary>
       <p>Reiter <b>Kunden</b> › <b>＋ Wunschzettel erfassen</b>: Die App zeigt den Zettel „Ihre Wünsche“ mit denselben Nummern (1–11). Name oder Kürzel, Zettel-Nr. und Abholtag eintragen, dann die Mengen. <b>g/kg</b> antippen wechselt die Einheit. Was der Kunde auf der Rückseite zusätzlich notiert hat, suchst du unter <b>Weitere Produkte</b> aus dem ganzen Ordersatz.</p>
       <p>Mit <b>Speichern & nächster Zettel</b> geht ein ganzer Stapel schnell. Telefon und Adresse bleiben auf dem Papier.</p>
@@ -2747,6 +2913,23 @@ document.addEventListener('click', e => {
       $('#druck').innerHTML = druckAbholHtml(f);
       window.print();
       break;
+    case 'tkNeu': zeigeOverlay(tkFormHtml(f, null)); { const p = $('#tk-plu'); if (p) p.focus(); } break;
+    case 'tkBearb': { const x = (S.tk[f.id] || {})[el.dataset.id]; if (x) zeigeOverlay(tkFormHtml(f, x)); break; }
+    case 'tkSpeichern': tkSpeichern(f, el.dataset.id); break;
+    case 'tkLoeschen': {
+      const x = (S.tk[f.id] || {})[el.dataset.id];
+      if (x && confirm(`„${x.n}“ aus der TK-Liste löschen?`)) {
+        delete S.tk[f.id][x.id]; (S.geloescht ||= []).push(String(x.id));
+        speichern(); schliesseOverlay(); neuZeichnen(); toast('Gelöscht');
+      }
+      break;
+    }
+    case 'tkPlus': case 'tkMinus': {
+      const x = (S.tk[f.id] || {})[el.dataset.id];
+      if (x) tkBestand(f, x.id, (x.best || 0) + (akt === 'tkPlus' ? 1 : -1));
+      break;
+    }
+    case 'tkDruck': if (tkListe(f).length) { $('#druck').innerHTML = druckTkHtml(f); window.print(); } break;
     case 'abgleich': zeigeOverlay(syncHtml()); break;
     case 'verbinden': verbinden(); break;
     case 'syncJetzt': syncJetzt(true); break;
@@ -2768,6 +2951,9 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target, f = UI.firma;
   if (t.id === 'suche') { UI.suche = t.value; renderListe(); return; }
+  if (t.id === 'tkSuche') { UI.tkSuche = t.value; const l = $('#tkListe'); if (l && f) l.innerHTML = tkListeHtml(f); return; }
+  if (t.matches('[data-tkbest]') && f) { const v = parseZahl(t.value); if (t.value.trim() !== '' && v >= 0) tkBestand(f, t.dataset.tkbest, v); return; }
+  if (['tk-inh', 'tk-best'].includes(t.id)) { const v = $('#tk-vorschau'); if (v) v.innerHTML = tkVorschau(); return; }
   if (t.id === 'ea-inh') { const v = $('#ea-vorschau'); if (v) v.innerHTML = eaVorschau(parseZahl(t.value), $('#ea-pe').value); return; }
   if ((t.matches('[data-min]') || t.matches('[data-ist]')) && f) {
     setBestand(f, t.matches('[data-min]') ? 'min' : 'ist', t.dataset.nr, t.value);
@@ -2794,6 +2980,12 @@ document.addEventListener('change', e => {
   const t = e.target, f = UI.firma;
   if (t.matches('[data-menge]')) { setMenge(f, t.dataset.nr, t.value); return; }
   if (t.matches('[data-nurmin]')) { UI.nurMin = t.checked; renderListe(); return; }
+  if (t.name === 'tkE') {
+    const l = $('#tk-inh-text'); if (l) l.textContent = t.value === 'kg' ? 'kg je Einheit (3 Stellen nach dem Komma, z. B. 2,500)' : 'Stück je Einheit';
+    const i = $('#tk-inh'); if (i) i.placeholder = t.value === 'kg' ? '2,500' : '10';
+    const v = $('#tk-vorschau'); if (v) v.innerHTML = tkVorschau();
+    return;
+  }
   if (t.id === 'ea-pe') { const v = $('#ea-vorschau'); if (v) v.innerHTML = eaVorschau(parseZahl($('#ea-inh').value), t.value); return; }
   if (t.matches('[data-sichtbar]')) {
     setSichtbar(f, t.dataset.nr, t.checked);
@@ -2825,13 +3017,13 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#overlay').hidden) schliesseOverlay(); });
 /* Zahlenfeld beim Antippen komplett markieren – so ersetzt die neue Zahl die alte */
-document.addEventListener('focusin', e => { if (e.target.matches('[data-menge],[data-kfm],[data-min],[data-ist]')) setTimeout(() => e.target.select(), 0); });
+document.addEventListener('focusin', e => { if (e.target.matches('[data-menge],[data-kfm],[data-min],[data-ist],[data-tkbest]')) setTimeout(() => e.target.select(), 0); });
 
 function route() {
   const [id, reiter] = location.hash.replace(/^#\/?/, '').split('/');
   const f = firmaById(id);
   const neueSeite = f !== UI.firma || (reiter || 'produkte') !== UI.reiter;
-  if (f !== UI.firma) { UI.zaehlen = false; UI.bearbeiten = false; UI.suche = ''; UI.kopfOffen = null; UI.histOffen = false; UI.neuOffen = false; UI.kDraft = null; UI.kSuche = ''; }
+  if (f !== UI.firma) { UI.zaehlen = false; UI.bearbeiten = false; UI.suche = ''; UI.kopfOffen = null; UI.histOffen = false; UI.neuOffen = false; UI.kDraft = null; UI.kSuche = ''; UI.tkSuche = ''; }
   UI.firma = f;
   UI.reiter = f && reiterVon(f).some(([id]) => id === reiter) ? reiter : 'produkte';
   render();
