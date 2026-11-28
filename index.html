@@ -419,8 +419,14 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.13';
+const APP_VERSION = '1.14';
 const VERSIONEN = [
+  { v: '1.14', datum: '28.11.2026', neu: [
+    'Drucken klappte in der Home-Bildschirm-App auf iPhone/iPad nicht: Alle Ausdrucke werden jetzt als echte PDF-Datei erzeugt und über „Teilen“ angeboten – dort „Drucken“ (WLAN-Drucker), „In Dateien sichern“, Mail oder eine Fax-App wählen',
+    'Gilt für alle Ausgaben: Bestellzettel Remsgold/Weber, Rasting-Liste je Liefertag, Abholliste und TK-Bestandsliste',
+    'Die PDF hat Seitenzahlen; lange Tabellen wiederholen die Kopfzeile auf jeder Seite',
+    'Am Laptop bleibt der normale Druckdialog des Browsers',
+  ]},
   { v: '1.13', datum: '28.11.2026', neu: [
     'TK-Liste: neue Einheit „Einzelgewicht“ – jede Kiste (oder jedes Stück) mit dem eigenen Gewicht vom Etikett, 3 Stellen nach dem Komma',
     'Die App zählt Kisten und Gesamtgewicht selbst, z. B. „3 Kisten · 13,627 kg · Ø 4,542 kg“',
@@ -2287,7 +2293,7 @@ function druckAbholHtml(f) {
     <div class="d-weg">${liste.filter(k => !k.storniert).length} Wunschzettel</div>`;
   for (const iso of tage) {
     const gr = liste.filter(k => (k.abhol || '') === iso);
-    html += `<h3 class="d-tag">${iso ? 'Abholung ' + esc(isoKurz(iso)) : 'Ohne Abholtag'} · ${gr.length} Kunden</h3>
+    html += `<h3 class="d-tag">${iso ? 'Abholung ' + esc(isoKurz(iso)) : 'Ohne Abholtag'} · ${gr.length} ${gr.length === 1 ? 'Kunde' : 'Kunden'}</h3>
       <table class="d-pos"><thead><tr><th>Name</th><th>Nr.</th><th>Uhrzeit</th><th>Wünsche</th><th>✓</th></tr></thead><tbody>${gr.map(k => `
         <tr${k.storniert ? ' style="text-decoration:line-through;color:#888"' : ''}><td><b>${esc(k.name)}</b>${k.storniert ? ' <span class="d-klein">(storniert)</span>' : ''}</td><td>${esc(k.nr || '')}</td><td>${esc(k.uhr || '')}</td>
         <td>${(k.pos || []).map(z => { const a = artikelNr(f, z.nr); return `${esc(kMengeText(z))} ${esc(a ? kurzName(f, a) : z.nr)}`; }).join('<br>')}${k.notiz ? `<div class="d-klein">${esc(k.notiz)}</div>` : ''}</td>
@@ -2646,9 +2652,324 @@ function druckHtml(f) {
 }
 function drucken(f) {
   if (!positionen(f).length) { toast('Der Bestellzettel ist leer.'); return; }
-  $('#druck').innerHTML = druckHtml(f);
+  ausgeben(druckHtml(f), f.saison ? `Weihnachtsbestellung ${f.name}` : `Bestellung ${f.name} ${heuteDe()}`,
+    `${f.saison ? 'Weihnachtsbestellung' : 'Bestellung'}_${f.name}_${heuteIso()}`);
+}
+/* ---------- PDF-Werk: macht aus dem Druck-HTML (#druck) eine echte PDF-Datei ----------
+   Ohne Fremdbibliothek: Schrift Helvetica (in jedem PDF-Programm vorhanden), Zeichensatz WinAnsi (äöüß€ …).
+   Grund: window.print() funktioniert in der Home-Bildschirm-App auf dem iPhone nicht zuverlässig –
+   die fertige PDF geht über „Teilen“ an Drucken, Dateien, Mail usw. */
+const PDF_W = { n: [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,0,556,0,222,556,333,1000,556,556,333,1000,667,333,1000,0,611,0,0,222,222,333,333,350,556,1000,333,1000,500,333,944,0,500,500,278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,333,400,584,333,333,333,556,537,278,333,333,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500], b: [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,0,556,0,278,556,500,1000,556,556,333,1000,667,333,1000,0,611,0,0,278,278,500,500,350,556,1000,333,1000,556,333,944,0,500,556,278,333,556,556,556,556,280,556,333,737,370,556,584,333,737,333,400,584,333,333,333,611,556,278,333,333,365,556,834,834,834,611,722,722,722,722,722,722,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,556,556,556,556,556,278,278,278,278,611,611,611,611,611,611,611,584,611,611,611,611,611,556,611,556] };
+const PDF_SONDER = {338:140,339:156,352:138,353:154,376:159,381:142,382:158,402:131,710:136,732:152,8211:150,8212:151,8216:145,8217:146,8218:130,8220:147,8221:148,8222:132,8224:134,8225:135,8226:149,8230:133,8240:137,8249:139,8250:155,8364:128,8482:153};
+const PDF_ERSATZ = { '✓': 'x', '✔': 'x', '✕': 'x', '✗': 'x', '⚠': '!', '→': '->', '←': '<-', '−': '-', '≥': '>=', '≤': '<=',
+  ' ': ' ', ' ': ' ', ' ': ' ', '‑': '-', '​': '' };
+function pdfText(s) {
+  s = String(s || '').replace(/[✓✔✕✗⚠→←−≥≤   ‑​]/g, c => PDF_ERSATZ[c]);
+  let o = '';
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if ((c >= 32 && c < 127) || (c >= 160 && c <= 255) || PDF_SONDER[c]) o += ch;
+  }
+  return o.replace(/\s+/g, ' ');
+}
+const pdfCode = ch => { const c = ch.charCodeAt(0); return PDF_SONDER[c] || c; };
+function pdfBreite(s, gr, fett) {
+  const w = fett ? PDF_W.b : PDF_W.n;
+  let x = 0;
+  for (const ch of s) { const c = pdfCode(ch); x += w[c - 32] || 556; }
+  return x * gr / 1000;
+}
+function pdfEsc(s) {
+  let o = '';
+  for (const ch of s) {
+    const c = pdfCode(ch);
+    if (c === 40 || c === 41 || c === 92) o += '\\' + ch;
+    else if (c < 32 || c > 126) o += '\\' + c.toString(8).padStart(3, '0');
+    else o += ch;
+  }
+  return o;
+}
+class PdfDok {
+  constructor() { this.B = 595.28; this.H = 841.89; this.seiten = []; this.neueSeite(); }
+  neueSeite() { this.ops = []; this.seiten.push(this.ops); }
+  text(x, y, s, gr, fett, grau) {
+    if (!s) return;
+    this.ops.push(`BT ${grau ? grau.toFixed(2) : 0} g /${fett ? 'F2' : 'F1'} ${gr.toFixed(2)} Tf 1 0 0 1 ${x.toFixed(2)} ${(this.H - y).toFixed(2)} Tm (${pdfEsc(s)}) Tj ET`);
+  }
+  linie(x1, y1, x2, y2, w = 0.6, grau = 0) {
+    this.ops.push(`${grau.toFixed(2)} G ${w.toFixed(2)} w ${x1.toFixed(2)} ${(this.H - y1).toFixed(2)} m ${x2.toFixed(2)} ${(this.H - y2).toFixed(2)} l S`);
+  }
+  kasten(x, y, w, h, fuell, rand = 0.6, randGrau = 0.53) {
+    const r = `${x.toFixed(2)} ${(this.H - y - h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re`;
+    if (fuell !== undefined && fuell !== null) this.ops.push(`${fuell.toFixed(2)} g ${r} f`);
+    if (rand) this.ops.push(`${randGrau.toFixed(2)} G ${rand.toFixed(2)} w ${r} S`);
+  }
+  bytes(titel) {
+    const obj = [], seitenIds = [];
+    const add = s => { obj.push(s); return obj.length; };
+    add('<< /Type /Catalog /Pages 2 0 R >>');
+    add('');   /* Pages – wird unten gefüllt */
+    add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    for (const ops of this.seiten) {
+      const inhalt = ops.join('\n');
+      const c = add(`<< /Length ${inhalt.length} >>\nstream\n${inhalt}\nendstream`);
+      seitenIds.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.B} ${this.H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${c} 0 R >>`));
+    }
+    obj[1] = `<< /Type /Pages /Kids [${seitenIds.map(i => i + ' 0 R').join(' ')}] /Count ${seitenIds.length} >>`;
+    const info = add(`<< /Title (${pdfEsc(pdfText(titel || ''))}) /Producer (App Bestellungen) >>`);
+    let out = '%PDF-1.4\n';
+    const off = [];
+    obj.forEach((s, i) => { off.push(out.length); out += `${i + 1} 0 obj\n${s}\nendobj\n`; });
+    const x = out.length;
+    out += `xref\n0 ${obj.length + 1}\n0000000000 65535 f \n` + off.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+    out += `trailer\n<< /Size ${obj.length + 1} /Root 1 0 R /Info ${info} 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+    const b = new Uint8Array(out.length);
+    for (let i = 0; i < out.length; i++) b[i] = out.charCodeAt(i) & 0xff;
+    return b;
+  }
+}
+/* Inhalt eines Elements → Blöcke (Zeilen) aus Läufen { t, b } */
+function pdfBloecke(el, grund) {
+  const bloecke = [];
+  let akt = null;
+  const neu = (stil) => { akt = Object.assign({ laeufe: [] }, stil); bloecke.push(akt); return akt; };
+  const lauf = (t, b, stil) => { if (!akt) neu(stil); akt.laeufe.push({ t, b }); };
+  const geh = (n, b, stil) => {
+    for (const k of n.childNodes) {
+      if (k.nodeType === 3) { if (k.textContent.trim() || (akt && akt.laeufe.length)) lauf(k.textContent, b, stil); continue; }
+      if (k.nodeType !== 1) continue;
+      const tag = k.tagName;
+      if (tag === 'BR') { neu(stil); continue; }
+      const klein = k.classList.contains('d-klein');
+      const s2 = klein ? Object.assign({}, stil, { gr: stil.gr * 0.86, grau: 0.25 }) : stil;
+      const fett = b || tag === 'B' || tag === 'STRONG';
+      if (tag === 'DIV' || tag === 'P') { neu(s2); geh(k, fett, s2); akt = null; }
+      else if (klein && tag === 'SPAN') geh(k, fett, Object.assign({}, stil, { grau: 0.25 }));
+      else geh(k, fett, stil);
+    }
+  };
+  geh(el, grund.fett || false, grund);
+  return bloecke.filter(bl => bl.laeufe.some(l => pdfText(l.t).trim()));
+}
+/* Läufe in Zeilen umbrechen: [{ teile: [{ t, b }], w }] */
+function pdfUmbruch(block, breite) {
+  const gr = block.gr, zeilen = [];
+  let z = { teile: [], w: 0 };
+  const leer = pdfBreite(' ', gr, false);
+  const woerter = [];
+  for (const l of block.laeufe) {
+    const t = pdfText(l.t);
+    const teile = t.split(' ');
+    teile.forEach((w, i) => { if (w) woerter.push({ t: w, b: l.b || block.fett, vorLeer: i > 0 || /^\s/.test(t) }); });
+  }
+  for (const wo of woerter) {
+    let ww = pdfBreite(wo.t, gr, wo.b);
+    if (ww > breite) {   /* zu langes Wort: hart trennen */
+      let rest = wo.t;
+      while (rest) {
+        let n = rest.length;
+        while (n > 1 && pdfBreite(rest.slice(0, n), gr, wo.b) > breite) n--;
+        if (z.teile.length) { zeilen.push(z); z = { teile: [], w: 0 }; }
+        const st = rest.slice(0, n);
+        z.teile.push({ t: st, b: wo.b, x: 0 }); z.w = pdfBreite(st, gr, wo.b);
+        rest = rest.slice(n);
+      }
+      continue;
+    }
+    const abst = z.teile.length ? leer : 0;
+    if (z.teile.length && z.w + abst + ww > breite) { zeilen.push(z); z = { teile: [], w: 0 }; }
+    const x = z.w + (z.teile.length ? leer : 0);
+    z.teile.push({ t: wo.t, b: wo.b, x }); z.w = x + ww;
+  }
+  if (z.teile.length) zeilen.push(z);
+  return zeilen;
+}
+const pdfZeilenH = gr => gr * 1.28;
+function pdfBlockHoehe(bloecke, breite) {
+  let h = 0;
+  for (const bl of bloecke) h += pdfUmbruch(bl, breite).length * pdfZeilenH(bl.gr);
+  return h;
+}
+function pdfBloeckeZeichnen(doc, bloecke, x, y, breite, ausr) {
+  for (const bl of bloecke) {
+    for (const z of pdfUmbruch(bl, breite)) {
+      const dx = ausr === 'r' ? breite - z.w : ausr === 'm' ? (breite - z.w) / 2 : 0;
+      for (const t of z.teile) doc.text(x + dx + t.x, y + bl.gr * 0.95, t.t, bl.gr, t.b, bl.grau);
+      y += pdfZeilenH(bl.gr);
+    }
+  }
+  return y;
+}
+/* Hauptfunktion: Druck-HTML → PDF-Bytes */
+function pdfAusDruck(root, titel) {
+  const doc = new PdfDok(), L = 40, R = doc.B - 40, W = R - L, OBEN = 42, UNTEN = doc.H - 50;
+  let y = OBEN;
+  const platz = h => { if (y + h > UNTEN) { doc.neueSeite(); y = OBEN; return true; } return false; };
+  const absatz = (el, stil, ausr) => {
+    const bl = pdfBloecke(el, stil), h = pdfBlockHoehe(bl, W);
+    platz(Math.min(h, 60));
+    y = pdfBloeckeZeichnen(doc, bl, L, y, W, ausr);
+  };
+  for (const el of root.children) {
+    const k = el.classList;
+    if (k.contains('d-kopf')) {
+      const [links, rechts] = el.children;
+      let yl = y;
+      for (const d of links ? links.children : []) {
+        const titelZ = d.classList.contains('d-titel');
+        yl = pdfBloeckeZeichnen(doc, pdfBloecke(d, { gr: titelZ ? 19 : 10.5, fett: titelZ }), L, yl, W * 0.68);
+        if (titelZ) yl += 2;
+      }
+      if (rechts) {
+        const bl = pdfBloecke(rechts, { gr: 10.5 }), h = pdfBlockHoehe(bl, W * 0.3);
+        pdfBloeckeZeichnen(doc, bl, L + W * 0.7, yl - h, W * 0.3, 'r');
+      }
+      y = yl + 4; doc.linie(L, y, R, y, 1.6); y += 8;
+    } else if (k.contains('d-weg')) {
+      absatz(el, { gr: 11, fett: true }); y += 6;
+    } else if (k.contains('d-daten')) {
+      const boxen = [...el.children], gap = 12, bw = (W - gap * (boxen.length - 1)) / boxen.length, pad = 6;
+      const inhalt = boxen.map(b => {
+        const t = b.querySelector('.t'), zeilen = [...b.querySelectorAll('tr')].map(tr => [...tr.children]);
+        const lw = Math.min(bw * 0.42, Math.max(0, ...zeilen.map(z => pdfBreite(pdfText(z[0].textContent), 9, false))) + 8);
+        let h = pad + (t ? 12 : 0);
+        const rows = zeilen.map(z => { const v = pdfBloecke(z[1], { gr: 9.5 }); const rh = Math.max(pdfZeilenH(9.5), pdfBlockHoehe(v, bw - 2 * pad - lw)); h += rh + 1; return { l: pdfText(z[0].textContent), v, rh }; });
+        return { t: t ? pdfText(t.textContent).toUpperCase() : '', rows, lw, h: h + pad };
+      });
+      const bh = Math.max(...inhalt.map(i => i.h));
+      platz(bh);
+      inhalt.forEach((b, i) => {
+        const x = L + i * (bw + gap);
+        doc.kasten(x, y, bw, bh, null, 0.7, 0.6);
+        let yy = y + pad;
+        if (b.t) { doc.text(x + pad, yy + 7.5, b.t, 7.8, true, 0.3); yy += 12; }
+        for (const r of b.rows) {
+          doc.text(x + pad, yy + 9, r.l, 9, false, 0.3);
+          pdfBloeckeZeichnen(doc, r.v, x + pad + b.lw, yy, bw - 2 * pad - b.lw);
+          yy += r.rh + 1;
+        }
+      });
+      y += bh + 12;
+    } else if (el.tagName === 'H3' || k.contains('d-tag')) {
+      y += 8; platz(60);
+      absatz(el, { gr: 12.5, fett: true }); y += 4;
+    } else if (el.tagName === 'TABLE') {
+      y = pdfTabelle(doc, el, L, W, y, OBEN, UNTEN) + 8;
+    } else if (k.contains('d-summe')) {
+      const haupt = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ');
+      platz(30);
+      const t = pdfText(haupt).trim();
+      doc.text(R - pdfBreite(t, 12, true), y + 11, t, 12, true); y += 16;
+      for (const s of el.querySelectorAll('span')) { const st = pdfText(s.textContent).trim(); doc.text(R - pdfBreite(st, 8.5, false), y + 8, st, 8.5, false, 0.3); y += 11; }
+      y += 6;
+    } else if (k.contains('d-bem')) {
+      const bl = pdfBloecke(el, { gr: 10 }), h = pdfBlockHoehe(bl, W - 12) + 10;
+      platz(h); doc.kasten(L, y, W, h, null, 0.7, 0.6);
+      pdfBloeckeZeichnen(doc, bl, L + 6, y + 5, W - 12); y += h + 8;
+    } else if (k.contains('d-unterschrift')) {
+      platz(60); y += 40;
+      const teile = [...el.children], gap = 40, bw = (W - gap * (teile.length - 1)) / teile.length;
+      teile.forEach((d, i) => { const x = L + i * (bw + gap); doc.linie(x, y, x + bw, y, 0.8); doc.text(x, y + 10, pdfText(d.textContent).trim(), 9, false, 0.2); });
+      y += 18;
+    } else if (k.contains('d-fuss')) {
+      y += 8; absatz(el, { gr: 8.5, grau: 0.35 });
+    } else {
+      absatz(el, { gr: 10 }); y += 4;
+    }
+  }
+  /* Seitenzahlen */
+  const n = doc.seiten.length;
+  doc.seiten.forEach((ops, i) => {
+    doc.ops = ops;
+    const t = `Seite ${i + 1} von ${n}`;
+    doc.text(R - pdfBreite(t, 8, false), doc.H - 26, t, 8, false, 0.4);
+    if (titel) doc.text(L, doc.H - 26, pdfText(titel), 8, false, 0.4);
+  });
+  return doc.bytes(titel);
+}
+/* Tabelle mit Spaltenbreiten nach Inhalt, Umbruch in Zellen, Kopfzeile auf jeder Seite */
+function pdfTabelle(doc, tab, L, W, y, OBEN, UNTEN) {
+  const pad = 4.5, kopfTr = tab.querySelector('thead tr'), zeilen = [...tab.querySelectorAll('tbody tr')];
+  const zelle = (td, kopf) => {
+    const m = td.classList.contains('m'), r = td.classList.contains('r');
+    const grau = td.closest('tr').getAttribute('style') ? 0.5 : 0;
+    const stil = kopf ? { gr: 8.3, fett: true, grau: 0.15 } : m ? { gr: 11, fett: true, grau } : { gr: 9.3, grau };
+    return { bl: pdfBloecke(td, stil), ausr: m ? 'm' : r ? 'r' : '' };
+  };
+  const kopf = kopfTr ? [...kopfTr.children].map(th => zelle(th, true)) : [];
+  const daten = zeilen.map(tr => [...tr.children].map(td => zelle(td, false)));
+  const nSp = Math.max(kopf.length, ...daten.map(z => z.length));
+  const natur = Array(nSp).fill(0), minw = Array(nSp).fill(0);
+  for (const z of [kopf, ...daten]) z.forEach((c, i) => {
+    for (const bl of c.bl) {
+      let w = 0, mx = 0;
+      for (const l of bl.laeufe) { const t = pdfText(l.t); w += pdfBreite(t, bl.gr, l.b || bl.fett); for (const wo of t.split(' ')) mx = Math.max(mx, pdfBreite(wo, bl.gr, l.b || bl.fett)); }
+      natur[i] = Math.max(natur[i], w + 2 * pad + 1); minw[i] = Math.max(minw[i], Math.min(mx + 2 * pad + 1, 120));
+    }
+  });
+  let breiten = natur.slice();
+  const summe = a => a.reduce((s, x) => s + x, 0);
+  if (summe(breiten) <= W) {
+    const ziel = kopf.findIndex(c => /bezeichnung|wünsche/i.test(c.bl.map(b => b.laeufe.map(l => l.t).join('')).join('')));
+    breiten[ziel >= 0 ? ziel : natur.indexOf(Math.max(...natur))] += W - summe(breiten);
+  } else {
+    const fest = natur.map(n => n <= W / nSp);
+    let rest = W - summe(natur.filter((n, i) => fest[i]));
+    const flexSum = summe(natur.filter((n, i) => !fest[i]));
+    breiten = natur.map((n, i) => fest[i] ? n : Math.max(minw[i], rest * n / flexSum));
+    const zuviel = summe(breiten) - W;
+    if (zuviel > 0.5) { const f = W / summe(breiten); breiten = breiten.map(b => b * f); }
+  }
+  const hoehe = z => Math.max(...z.map((c, i) => pdfBlockHoehe(c.bl, breiten[i] - 2 * pad)), 9) + 2 * pad;
+  const zeichne = (z, kopfZ) => {
+    const h = hoehe(z);
+    let x = L;
+    z.forEach((c, i) => {
+      doc.kasten(x, y, breiten[i], h, kopfZ ? 0.9 : null, 0.6, 0.55);
+      pdfBloeckeZeichnen(doc, c.bl, x + pad, y + pad - 0.5, breiten[i] - 2 * pad, c.ausr);
+      x += breiten[i];
+    });
+    y += h;
+  };
+  const kopfH = kopf.length ? hoehe(kopf) : 0;
+  if (y + kopfH + (daten.length ? hoehe(daten[0]) : 0) > UNTEN) { doc.neueSeite(); y = OBEN; }
+  if (kopf.length) zeichne(kopf, true);
+  for (const z of daten) {
+    if (y + hoehe(z) > UNTEN) { doc.neueSeite(); y = OBEN; if (kopf.length) zeichne(kopf, true); }
+    zeichne(z, false);
+  }
+  return y;
+}
+/* Ausgabe: PDF erzeugen und teilen (iPhone/iPad: Drucken, In Dateien sichern, Mail …) – sonst Browser-Druck */
+function ausgeben(html, titel, dateiname) {
+  $('#druck').innerHTML = html;
+  let datei = null;
+  try {
+    const bytes = pdfAusDruck($('#druck'), titel);
+    datei = new File([bytes], dateiname.replace(/[^\wäöüÄÖÜß.-]+/g, '_') + '.pdf', { type: 'application/pdf' });
+    UI.letztePdf = datei;
+  } catch (e) { console.error('PDF', e); }
+  if (datei && navigator.canShare && navigator.share) {
+    let geht = false;
+    try { geht = navigator.canShare({ files: [datei] }); } catch (e) { geht = false; }
+    if (geht) {
+      navigator.share({ files: [datei], title: titel }).catch(e => { if (e && e.name !== 'AbortError') pdfAlsLink(datei); });
+      return;
+    }
+  }
+  if (datei && !window.matchMedia('(hover: hover)').matches) { pdfAlsLink(datei); return; }
   window.print();
 }
+/* Notlösung ohne „Teilen“: PDF als Download-Link anbieten */
+function pdfAlsLink(datei) {
+  const url = URL.createObjectURL(datei);
+  zeigeOverlay(`<h2>PDF ist fertig</h2>
+    <p>${esc(datei.name)} · ${Math.max(1, Math.round(datei.size / 1024))} KB</p>
+    <a class="knopf ok" href="${url}" download="${esc(datei.name)}" target="_blank" rel="noopener">📄 PDF öffnen / sichern</a>
+    <button class="knopf" style="margin-top:8px" data-akt="browserDruck">🖨 Stattdessen Seite drucken</button>`);
+}
+
 function bestellText(f) {
   const k = kopfDaten(f), pos = positionen(f);
   const betreff = `Bestellung Kunden-Nr. ${k.kundennr} – ${k.name}`;
@@ -2745,6 +3066,9 @@ function hilfeHtml() {
       <p>Nach dem Bestellen <b>✓ Bestellt – ablegen</b> antippen und angeben, wie bestellt wurde: Telefon (mit Gesprächspartner/in), Fax, MDE oder E-Mail. Dazu Datum und eine Notiz, z. B. „Lieferung Donnerstag zugesagt“. Danach ist der Bestellzettel wieder leer.</p>
       <p>Unter <b>Frühere Bestellungen</b> siehst du alles wieder (antippen zum Aufklappen) und kannst eine Bestellung erneut übernehmen.</p>
       <p>Kommt die Ware, tippst du im aufgeklappten Eintrag auf <b>📦 Heute geliefert</b>. Mit <b>✏️ Bearbeiten</b> stellst du ein anderes Lieferdatum ein, markierst eine Bestellung als <b>storniert</b> oder änderst Datum, Bestellweg, Gesprächspartner und Notiz (z. B. „Teillieferung, Rest kommt Freitag“). Offene Lieferungen sind mit ⏳ markiert – auch auf der Kachel.</p></details>
+    <details><summary>🖨 Drucken, PDF, Fax</summary>
+      <p>Alle Ausdrucke (Bestellzettel, Rasting-Liste, Abholliste, TK-Liste) macht die App als <b>PDF</b>. Auf iPhone/iPad öffnet sich danach „Teilen“: <b>Drucken</b> für den WLAN-Drucker, <b>In Dateien sichern</b>, <b>Mail</b> (die PDF hängt dann an) oder eine Fax-App.</p>
+      <p>Am Laptop erscheint der normale Druckdialog des Browsers – dort geht auch „Als PDF speichern“.</p></details>
     <details><summary>📋 Mindestbestand & Bestand zählen</summary>
       <p>Unter <b>Produkte</b> › <b>Bestand</b> stehen bei jedem Produkt zwei Felder: <b>Min.</b> = Mindestbestand (einmal eintragen, bleibt) und <b>Bestand</b> = was gerade da ist. Beides in der Bestelleinheit (VPE, Karton, Rolle), Kommazahlen gehen.</p>
       <p>Liegt der Bestand unter dem Mindestbestand, wird das Produkt rot markiert und die fehlende Menge vorgeschlagen – einzeln „übernehmen“ oder <b>Alle Vorschläge übernehmen</b>.</p>
@@ -3019,8 +3343,7 @@ document.addEventListener('click', e => {
     }
     case 'abholDruck':
       if (!kundenListe(f).length) break;
-      $('#druck').innerHTML = druckAbholHtml(f);
-      window.print();
+      ausgeben(druckAbholHtml(f), 'Abholliste Weihnachten', `Abholliste_${heuteIso()}`);
       break;
     case 'tkNeu': zeigeOverlay(tkFormHtml(f, null)); tkFormAktualisieren(); { const p = $('#tk-plu'); if (p) p.focus(); } break;
     case 'tkBearb': { const x = (S.tk[f.id] || {})[el.dataset.id]; if (x) { zeigeOverlay(tkFormHtml(f, x)); tkFormAktualisieren(); } break; }
@@ -3046,7 +3369,8 @@ document.addEventListener('click', e => {
       if (x) tkBestand(f, x.id, (x.best || 0) + (akt === 'tkPlus' ? 1 : -1));
       break;
     }
-    case 'tkDruck': if (tkListe(f).length) { $('#druck').innerHTML = druckTkHtml(f); window.print(); } break;
+    case 'tkDruck': if (tkListe(f).length) ausgeben(druckTkHtml(f), 'TK-Bestandsliste', `TK-Bestandsliste_${heuteIso()}`); break;
+    case 'browserDruck': schliesseOverlay(); setTimeout(() => window.print(), 50); break;
     case 'abgleich': zeigeOverlay(syncHtml()); break;
     case 'verbinden': verbinden(); break;
     case 'syncJetzt': syncJetzt(true); break;
