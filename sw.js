@@ -1,7 +1,7 @@
 /* Service Worker – Bestellungen
    Holt immer zuerst die neueste Version aus dem Netz,
    nur ohne Netz wird die gespeicherte Kopie benutzt. */
-const CACHE = 'bestellungen-v1.11';
+const CACHE = 'bestellungen-v1.12';
 const DATEIEN = ['./', './index.html', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

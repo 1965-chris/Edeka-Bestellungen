@@ -178,6 +178,7 @@ details.hist.storniert summary > b{text-decoration:line-through;opacity:.7}
 .tk-zeile.unter{box-shadow:inset 4px 0 0 var(--rot)}
 .tk-zeile.grenze{box-shadow:inset 4px 0 0 #e8890c}
 .tk-status{font-size:13.5px;margin-top:3px;line-height:1.45}
+.tk-gew{font-size:14px;margin-top:2px}
 .tk-rechts{display:flex;flex-direction:column;align-items:center;flex:none}
 .tk-rechts .stepper input{width:50px;font-size:17px;font-weight:700;text-align:center;color:var(--text);background:transparent}
 .tk-einh{font-size:11.5px;color:var(--leise);font-weight:600;margin-top:3px}
@@ -408,8 +409,13 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.11';
+const APP_VERSION = '1.12';
 const VERSIONEN = [
+  { v: '1.12', datum: '28.11.2026', neu: [
+    'TK-Liste: neues Feld „Gewicht (kg)“ mit 3 Stellen nach dem Komma – z. B. für 2 Thunfischfilets mit Einzelgewicht',
+    'TK-Liste: Feld „Bemerkung“, steht mit 📝 in der Liste und auf dem Ausdruck',
+    'PLU ist jetzt freiwillig – Artikel ohne PLU stehen am Ende der Liste',
+  ]},
   { v: '1.11', datum: '28.11.2026', neu: [
     'Rasting: neuer Reiter „TK“ – Bestandsliste für Tiefkühlware. Artikel legst du selbst an: PLU, Bezeichnung, Einheit kg (3 Stellen nach dem Komma) oder Stück, Inhalt je Einheit, Bestand und Mindestbestand in Einheiten',
     'Bestand mit − / + oder direkt eintippen; die App rechnet die Menge aus (z. B. 13 Einheiten = 130 Stück) und merkt sich das Datum',
@@ -2275,7 +2281,7 @@ function druckAbholHtml(f) {
 }
 
 /* ---------- Rasting: TK-Bestandsliste (Tiefkühlware, selbst angelegt) ----------
-   je Artikel { id, t, plu, n, e: 'kg'|'St', inh (je Einheit), best (Einheiten), mb (Mindestbestand in Einheiten), stand } */
+   je Artikel { id, t, plu, n, e: 'kg'|'St', inh (je Einheit), best (Einheiten), mb (Mindestbestand in Einheiten), stand, gew (kg, freiwillig), bem } */
 const kg3 = x => Number(x || 0).toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 const tkInhalt = (x, n) => x.e === 'kg' ? kg3(n * x.inh) + ' kg' : zahlKurz(Math.round(n * x.inh * 1000) / 1000) + ' Stück';
 const tkListe = f => Object.values(S.tk[f.id] || {}).sort((a, b) =>
@@ -2303,7 +2309,9 @@ function tkZeileHtml(x) {
     <div class="tk-zeile ${s.st}" data-tk="${esc(x.id)}">
       <div class="art-text">
         <div class="a-name">${x.plu ? `<span class="artnr">${esc(x.plu)}</span> ` : ''}${esc(x.n)}</div>
-        <div class="info">${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' Stück'} je Einheit · MB ${esc(zahlKurz(x.mb || 0))} ${einh(x.mb)}</div>
+        <div class="info">${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' Stück'} je Einheit${x.mb ? ` · MB ${esc(zahlKurz(x.mb))} ${einh(x.mb)}` : ''}</div>
+        ${x.gew ? `<div class="tk-gew">⚖️ Gewicht <b>${esc(kg3(x.gew))} kg</b></div>` : ''}
+        ${x.bem ? `<div class="notiz">📝 ${esc(x.bem)}</div>` : ''}
         <div class="tk-status" data-tkst="${esc(x.id)}">${tkStatusHtml(x)}</div>
         <button class="link eigen-bearb" data-akt="tkBearb" data-id="${esc(x.id)}">✏️ Bearbeiten</button>
       </div>
@@ -2350,7 +2358,7 @@ function tkFormHtml(f, x) {
   return `
     <h2>${x ? 'TK-Artikel bearbeiten' : 'Neuer TK-Artikel'}</h2>
     <div class="feld-reihe">
-      <label class="feld"><span>PLU</span><input id="tk-plu" inputmode="numeric" value="${esc(x ? x.plu : '')}" autocomplete="off" placeholder="8105"></label>
+      <label class="feld"><span>PLU (falls vorhanden)</span><input id="tk-plu" inputmode="numeric" value="${esc(x ? x.plu : '')}" autocomplete="off" placeholder="8105"></label>
       <label class="feld" style="flex:2.4"><span>Bezeichnung</span><input id="tk-n" value="${esc(x ? x.n : '')}" autocomplete="off" placeholder="Matjes Doppelfilet"></label>
     </div>
     <div class="feld"><span>Einheit</span><div class="wege zwei">${[['St', 'Stück'], ['kg', 'kg']].map(([id, t]) =>
@@ -2361,6 +2369,9 @@ function tkFormHtml(f, x) {
       <label class="feld"><span>Bestand (Einheiten)</span><input id="tk-best" inputmode="decimal" value="${x ? String(x.best || 0).replace('.', ',') : ''}" placeholder="13"></label>
       <label class="feld"><span>Mindestbestand (Einh.)</span><input id="tk-mb" inputmode="decimal" value="${x ? String(x.mb || 0).replace('.', ',') : ''}" placeholder="5"></label>
     </div>
+    <label class="feld"><span>Gewicht in kg (freiwillig, 3 Stellen nach dem Komma)</span>
+      <input id="tk-gew" inputmode="decimal" value="${x && x.gew ? kg3(x.gew) : ''}" autocomplete="off" placeholder="z. B. 3,456"></label>
+    <label class="feld"><span>Bemerkung (freiwillig)</span><textarea id="tk-bem" rows="2" placeholder="z. B. gehört nicht ins TK-Sortiment, Rest aus Aktion">${esc(x && x.bem || '')}</textarea></label>
     <p class="leise klein" id="tk-vorschau" style="margin:8px 2px 0">${tkVorschau()}</p>
     <button class="knopf ok" style="margin-top:14px" data-akt="tkSpeichern" data-id="${esc(x ? x.id : '')}">✓ Speichern</button>
     ${x ? `<div class="klein-aktionen"><button class="link rot" data-akt="tkLoeschen" data-id="${esc(x.id)}">Artikel löschen</button></div>` : ''}`;
@@ -2375,26 +2386,28 @@ function tkVorschau() {
 }
 function tkSpeichern(f, id) {
   const plu = $('#tk-plu').value.trim(), n = $('#tk-n').value.trim(), e = ($('input[name=tkE]:checked') || {}).value || 'St';
-  if (!plu) { toast('Bitte die PLU-Nummer eintragen.'); $('#tk-plu').focus(); return; }
   if (!n) { toast('Bitte eine Bezeichnung eintragen.'); $('#tk-n').focus(); return; }
   let inh = e === 'kg' ? parseKg($('#tk-inh').value) : parseZahl($('#tk-inh').value);
   if (!(inh > 0)) { toast(e === 'kg' ? 'Bitte kg je Einheit eintragen, z. B. 2,500.' : 'Bitte Stück je Einheit eintragen.'); $('#tk-inh').focus(); return; }
   inh = Math.round(inh * 1000) / 1000;
   const zahl = s => { const z = parseZahl(s); return z > 0 ? Math.round(z * 1000) / 1000 : 0; };
   const best = zahl($('#tk-best').value), mb = zahl($('#tk-mb').value);
-  const doppelt = tkListe(f).find(x => x.plu === plu && x.id !== id);
+  const gw = parseKg($('#tk-gew').value), gew = gw > 0 ? Math.round(gw * 1000) / 1000 : 0, bem = $('#tk-bem').value.trim();
+  const doppelt = plu && tkListe(f).find(x => x.plu === plu && x.id !== id);
   if (doppelt && !confirm(`PLU ${plu} gibt es schon („${doppelt.n}“). Trotzdem speichern?`)) return;
   const alt = (S.tk[f.id] || {})[id];
   const neu = { id: id || 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), t: Date.now(), plu, n, e, inh, best, mb,
-                stand: !alt || alt.best !== best ? heuteIso() : alt.stand || heuteIso() };
+                stand: !alt || alt.best !== best ? heuteIso() : alt.stand || heuteIso(), gew, bem };
   (S.tk[f.id] ||= {})[neu.id] = neu;
   speichern(); schliesseOverlay(); neuZeichnen(); toast(alt ? 'Gespeichert ✓' : `„${n}“ angelegt ✓`);
 }
 function tkBestand(f, id, best) {
   const x = (S.tk[f.id] || {})[id];
   if (!x) return;
+  const vorher = x.best || 0;
   x.best = Math.max(0, Math.round(best * 1000) / 1000); x.t = Date.now(); x.stand = heuteIso();
   speichern();
+  if (x.gew && x.best !== vorher) toast(`Gewicht von „${x.n}“ noch anpassen? → ✏️ Bearbeiten`);
   const z = $(`[data-tk="${id}"]`);
   if (z) { z.className = 'tk-zeile ' + tkStatus(x).st; const st = $(`[data-tkst="${id}"]`); if (st) st.innerHTML = tkStatusHtml(x); }
   const inp = $(`[data-tkbest="${id}"]`); if (inp && document.activeElement !== inp) inp.value = String(x.best).replace('.', ',');
@@ -2406,7 +2419,7 @@ function druckTkHtml(f) {
   return `<div class="d-kopf"><div><div class="d-titel">TK-Bestandsliste</div><div>${esc(f.vollname || f.name)}</div></div><div>Stand: ${heuteDe()}</div></div>
     <div class="d-weg">${liste.length} Artikel · ${tkUnter(f).length} unter Mindestbestand</div>
     <table class="d-pos"><thead><tr><th>PLU</th><th>Bezeichnung</th><th class="r">je Einheit</th><th class="r">Bestand</th><th class="r">Menge</th><th class="r">MB</th><th class="r">nachbestellen</th></tr></thead>
-    <tbody>${liste.map(x => { const s = tkStatus(x); return `<tr><td>${esc(x.plu)}</td><td>${esc(x.n)}</td>
+    <tbody>${liste.map(x => { const s = tkStatus(x); return `<tr><td>${esc(x.plu)}</td><td>${esc(x.n)}${x.gew ? ` <span class="d-klein">· Gewicht ${esc(kg3(x.gew))} kg</span>` : ''}${x.bem ? `<div class="d-klein">${esc(x.bem)}</div>` : ''}</td>
       <td class="r">${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' St.'}</td><td class="m">${esc(zahlKurz(x.best || 0))}</td>
       <td class="r">${esc(tkInhalt(x, x.best || 0))}</td><td class="r">${esc(zahlKurz(x.mb || 0))}</td><td class="m">${s.nach ? s.nach : ''}</td></tr>`; }).join('')}</tbody></table>
     <div class="d-fuss">Bestand und Mindestbestand in Einheiten · erstellt mit der App „Bestellungen“</div>`;
@@ -2662,6 +2675,7 @@ function hilfeHtml() {
       <p><b>Eigene Artikel</b> (z. B. Karpfen über den Bestpreis) legst du unter Artikel ganz unten an. Ändern – Gebinde-Inhalt, Einheit, Liefertag, rotes Blatt – mit <b>✏️ Bearbeiten</b> direkt am Artikel oder unten in der Liste „Deine eigenen Artikel“.</p></details>
     <details><summary>🧊 Rasting – TK-Bestandsliste</summary>
       <p>Reiter <b>TK</b> › <b>＋ TK-Artikel anlegen</b>: PLU, Bezeichnung, Einheit <b>Stück</b> oder <b>kg</b> (3 Stellen nach dem Komma, z. B. 2,500), Inhalt je Einheit, Bestand und Mindestbestand – beides in Einheiten. Beispiel: 8105 Matjes Doppelfilet, 10 Stück je Einheit, Bestand 13, MB 5.</p>
+      <p>Freiwillig: <b>Gewicht in kg</b> (z. B. bei Einzelstücken wie Thunfischfilets) und eine <b>Bemerkung</b>. PLU kann auch leer bleiben – solche Artikel stehen am Ende.</p>
       <p>Den Bestand änderst du mit <b>−</b> / <b>+</b> oder tippst die Zahl direkt ein. Die App rechnet die Menge aus (13 Einheiten = 130 Stück) und merkt sich das Datum.</p>
       <p>Unter dem Mindestbestand wird der Artikel <b>rot</b> mit „… nachbestellen“, genau auf dem Mindestbestand <b>orange</b>. Oben steht die Nachbestell-Liste, am Reiter und auf der Kachel die Zahl. <b>Bestandsliste drucken</b> gibt alles als Tabelle aus – praktisch zum Bestellen.</p></details>
     <details><summary>👥 Rasting – Kundenbestellungen (Wunschzettel)</summary>
