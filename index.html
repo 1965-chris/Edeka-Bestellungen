@@ -172,9 +172,24 @@ details.hist.storniert summary > b{text-decoration:line-through;opacity:.7}
 .reiter.fuenf a{flex:1 1 auto;font-size:14px;padding:9px 1px 10px}
 .reiter.fuenf .marke{min-width:18px;height:18px;font-size:11.5px;padding:0 5px}
 .orange-text{color:#c96a00}
-.tk-zeile{display:flex;align-items:flex-start;gap:10px;padding:12px 12px 10px 14px;border-top:1px solid var(--linie)}
+.tk-zeile{border-top:1px solid var(--linie)}
 .tk-zeile:first-child{border-top:0}
+.tk-kopf{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;text-align:left;padding:11px 12px 11px 12px;color:var(--text);font:inherit}
+.tk-kopf .pfeil{flex:none;color:var(--leise);font-size:20px;transition:transform .15s;width:12px}
+.tk-zeile.offen .tk-kopf .pfeil{transform:rotate(90deg)}
+.tk-k-text{flex:1;min-width:0;display:flex;flex-direction:column}
+.tk-k-sub{font-size:13.5px;color:var(--leise);margin-top:2px}
+.tk-badge{flex:none;display:flex;flex-direction:column;align-items:center;min-width:52px;padding:4px 6px;border-radius:10px;background:var(--bg)}
+.tk-badge b{font-size:18px;line-height:1.1}
+.tk-badge small{font-size:11px;color:var(--leise);font-weight:600}
+.tk-badge.unter{background:rgba(201,42,42,.12);color:var(--rot)}
+.tk-badge.grenze{background:rgba(232,137,12,.15);color:#c96a00}
+.tk-details{display:none;gap:10px;align-items:flex-start;padding:0 12px 12px 34px}
+.tk-zeile.offen .tk-details{display:flex}
 .tk-zeile .art-text{flex:1;min-width:0}
+.tk-rasting{font-size:13.5px;margin-bottom:3px}
+.tk-bezug{display:block;border:0;background:rgba(31,111,178,.08);border-radius:8px;padding:4px 8px;margin-top:4px;font-size:13.5px;color:var(--text);text-align:left}
+.werkzeug-rechts{display:flex;justify-content:flex-end;margin:0 14px 6px}
 .tk-zeile.unter{box-shadow:inset 4px 0 0 var(--rot)}
 .tk-zeile.grenze{box-shadow:inset 4px 0 0 #e8890c}
 .tk-status{font-size:13.5px;margin-top:3px;line-height:1.45}
@@ -419,8 +434,14 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.14';
+const APP_VERSION = '1.15';
 const VERSIONEN = [
+  { v: '1.15', datum: '29.11.2026', neu: [
+    'TK-Bestand und Weihnachtsbestellung hängen zusammen: Hat ein TK-Artikel dieselbe Nummer wie ein Rasting-Artikel (z. B. 1311), steht der Bestand mit 🧊 beim Artikel und in der Bestellung',
+    'Der Bestand wird beim Kundenbedarf angerechnet – die Vorschläge werden entsprechend kleiner (abschaltbar unter Bestellung)',
+    'TK-Liste: Artikel sind eingeklappt (Name, Bestand, Ampel) – antippen für Details, Zähler, Gewichte und Bearbeiten; „Alle auf-/zuklappen“',
+    'Beim Anlegen eines TK-Artikels erkennt die App Rasting-Nummern und übernimmt den Namen',
+  ]},
   { v: '1.14', datum: '28.11.2026', neu: [
     'Drucken klappte in der Home-Bildschirm-App auf iPhone/iPad nicht: Alle Ausdrucke werden jetzt als echte PDF-Datei erzeugt und über „Teilen“ angeboten – dort „Drucken“ (WLAN-Drucker), „In Dateien sichern“, Mail oder eine Fax-App wählen',
     'Gilt für alle Ausgaben: Bestellzettel Remsgold/Weber, Rasting-Liste je Liefertag, Abholliste und TK-Bestandsliste',
@@ -1057,12 +1078,38 @@ function bedarf(f) {
     const b = (out[key] ||= { a, tag: t, key, pe: 0, n: 0 });
     b.pe += mengeInPE(a, z); b.n++;
   }
-  for (const b of Object.values(out)) { b.pe = runde3(b.pe); b.vorschlag = Math.max(1, Math.ceil(b.pe / b.a.inh - 1e-9)); }
+  for (const b of Object.values(out)) b.pe = runde3(b.pe);
+  /* TK-Bestand anrechnen: zuerst auf den frühesten Liefertag */
+  if (tkAnrechnen(f)) {
+    const jeArt = {};
+    for (const b of Object.values(out)) (jeArt[b.a.nr] ||= []).push(b);
+    for (const liste of Object.values(jeArt)) {
+      const x = tkZuArtikel(f, liste[0].a);
+      let rest = tkInPE(x, liste[0].a) || 0;
+      liste.sort((p, q) => f.tage.indexOf(p.tag) - f.tage.indexOf(q.tag));
+      for (const b of liste) { const use = runde3(Math.min(rest, b.pe)); if (use > 0) { b.lager = use; rest = runde3(rest - use); } }
+    }
+  }
+  for (const b of Object.values(out)) {
+    const offen = runde3(b.pe - (b.lager || 0));
+    b.vorschlag = offen > 0 ? Math.ceil(offen / b.a.inh - 1e-9) : 0;
+  }
   return out;
 }
-/* Reicht die bestellte Menge (m Gebinde) für die Kunden? */
+/* TK-Bestand zum Rasting-Artikel (gleiche Nummer = PLU) – umgerechnet in die Einheit des Artikels (kg/Stück) */
+function tkZuArtikel(f, a) {
+  const nr = String(a.artNr || '').trim();
+  return nr ? tkListe(f).find(x => String(x.plu || '').trim() === nr) || null : null;
+}
+function tkInPE(x, a) {
+  if (!x) return null;
+  if (a.pe === 'kg') return x.e === 'kg' ? runde(tkBest(x) * x.inh) : x.e === 'ez' ? tkSumme(x) : x.gew || null;
+  return x.e === 'St' ? runde(tkBest(x) * x.inh) : x.e === 'ez' && x.en === 'Stück' ? tkBest(x) : null;
+}
+const tkAnrechnen = f => (S.kopf[f.id] || {}).tkAnrechnen !== false;
+/* Reicht die bestellte Menge (m Gebinde) – plus angerechneter TK-Bestand – für die Kunden? */
 function deckung(b, m) {
-  const rest = runde3(m * b.a.inh - b.pe);
+  const rest = runde3(m * b.a.inh + (b.lager || 0) - b.pe);
   if (rest < 0) return { fehlt: true, text: '🔴 fehlt ' + peMenge(b.a, -rest) };
   return { fehlt: false, text: rest ? '✓ ' + peMenge(b.a, rest) + ' für die Theke' : '✓ passt genau' };
 }
@@ -1686,6 +1733,11 @@ function zeileHtml(f, a, aus, bearb, mitName) {
     </div>`;
 }
 /* Rasting: je Liefertag ein Zähler für die Anzahl Gebinde, darunter die Menge in kg/St./PK */
+function tkHinweisHtml(f, a) {
+  const x = tkZuArtikel(f, a);
+  if (!x) return '';
+  return `<button class="tk-bezug" data-akt="tkZeigen" data-id="${esc(x.id)}">🧊 TK-Bestand: <b>${esc(tkKurz(x))}</b>${x.stand ? ` · ${esc(isoZuDe(x.stand).slice(0, 6))}` : ''} ›</button>`;
+}
 function zeileSaisonHtml(f, a, aus, bearb) {
   const istAus = aus.has(a.nr);
   const info = `<div class="info">${esc(gebindeText(f, a))}${a.artNr ? ' · Art. ' + esc(a.artNr) : ''}${a.eigen
@@ -1700,7 +1752,7 @@ function zeileSaisonHtml(f, a, aus, bearb) {
       ? `<div class="tag-kd ${deckung(b, m).fehlt ? 'fehlt' : ''}" data-kd="${esc(key)}" title="Kundenbestellungen">👥 ${esc(peMenge(a, b.pe))}</div>` : ''}</div>`; }).join('')}</div>`;
   return `
     <div class="art saison ${hatMenge(f, a) ? 'hat-menge' : ''} ${istAus ? 'aus' : ''}" data-zeile="${esc(a.nr)}">
-      <div class="art-text"><div class="a-name">${esc(a.n)}</div>${info}${hinweis}${istAus && !bearb ? '<div class="aus-label">ausgeblendet</div>' : ''}${a.eigen && !bearb
+      <div class="art-text"><div class="a-name">${esc(a.n)}</div>${info}${tkHinweisHtml(f, a)}${hinweis}${istAus && !bearb ? '<div class="aus-label">ausgeblendet</div>' : ''}${a.eigen && !bearb
         ? `<button class="link eigen-bearb" data-akt="eigenBearb" data-id="${esc(a.nr)}">✏️ Bearbeiten (Gebinde, Einheit, Liefertag)</button>` : ''}</div>
       ${rechts}${tage}
     </div>`;
@@ -1858,7 +1910,8 @@ function posSaisonHtml(f, p, gs, mitTag, b) {
         <div class="a-name">${p.a.artNr ? `<span class="artnr">${esc(p.a.artNr)}</span> ` : ''}${esc(p.a.n)}</div>
         <div class="info">${esc(gebindeText(f, p.a))}${mitTag ? ' · ' + esc(f.tagKurz[p.tag]) : ''}</div>
         <div class="preis"><b>${p.m ? `${p.m} Geb. = ${esc(inhaltText(p.a, p.m))}` : 'noch nichts bestellt'}</b>${d ? ` <span class="delta ${d > 0 ? 'plus' : 'minus'}">${d > 0 ? '+' : ''}${d} seit dem Senden</span>` : ''}</div>
-        ${b ? `<div class="kd-zeile ${dk.fehlt ? 'fehlt' : 'ok'}">👥 Kunden ${esc(peMenge(p.a, b.pe))} <span class="leise">(${b.n})</span> · <span class="nw">${esc(dk.text)}</span>${dk.fehlt
+        ${tkHinweisHtml(f, p.a)}
+        ${b ? `<div class="kd-zeile ${dk.fehlt ? 'fehlt' : 'ok'}">👥 Kunden ${esc(peMenge(p.a, b.pe))} <span class="leise">(${b.n})</span>${b.lager ? ` · <span class="nw">🧊 ${esc(peMenge(p.a, b.lager))} vom Bestand</span>` : ''} · <span class="nw">${esc(dk.text)}</span>${dk.fehlt
           ? ` <button class="kd-knopf" data-akt="vorschlag" data-key="${esc(p.key)}" data-m="${b.vorschlag}">auf ${b.vorschlag} Geb.</button>` : ''}</div>` : ''}
       </div>
       ${stepperHtml(p.key, p.m)}
@@ -1915,6 +1968,8 @@ function bestellungSaisonHtml(f) {
         ${gs ? `<p class="leise klein">Übernommene Mengen erscheinen unter „Änderungen seit dem Senden“ – zum telefonischen Nachbestellen.</p>` : ''}`
         : `<div class="kd-status">✓ Alle Kundenwünsche sind gedeckt – der Rest geht an die Theke.</div>`}
       <a class="link" href="#/${f.id}/kunden">Kundenbestellungen ansehen ›</a>
+      ${tkListe(f).some(x => alleArtikel(f).some(a => tkZuArtikel(f, a) === x)) ? `<label class="nur-min"><input type="checkbox" data-tkanrechnen ${tkAnrechnen(f) ? 'checked' : ''}>
+        🧊 TK-Bestand beim Kundenbedarf anrechnen</label>` : ''}
     </div></section>` : '';
   const aenderungen = gs && deltas.length ? `
     <section class="karte aenderungen">
@@ -2107,8 +2162,8 @@ function kundenHtml(f) {
     if (!zeilen.length) return '';
     return `<div class="bd-tag">${esc(f.tagKurz[t])}</div>${zeilen.map(b => {
       const m = menge(f, b.key), dk = deckung(b, m);
-      return `<div class="bd-zeile ${dk.fehlt ? 'fehlt' : ''}"><span>${esc(b.a.n)}<small>${b.n} Kunde${b.n > 1 ? 'n' : ''} · mind. ${b.vorschlag} Geb.</small></span>
-        <span class="bd-r"><b>${esc(peMenge(b.a, b.pe))}</b><small>${m ? `bestellt ${m} Geb. ${dk.fehlt ? '🔴' : '✓'}` : '🔴 noch nicht bestellt'}</small></span></div>`; }).join('')}`;
+      return `<div class="bd-zeile ${dk.fehlt ? 'fehlt' : ''}"><span>${esc(b.a.n)}<small>${b.n} Kunde${b.n > 1 ? 'n' : ''}${b.lager ? ` · 🧊 ${esc(peMenge(b.a, b.lager))} vom Bestand` : ''} · mind. ${b.vorschlag} Geb.</small></span>
+        <span class="bd-r"><b>${esc(peMenge(b.a, b.pe))}</b><small>${m ? `bestellt ${m} Geb. ${dk.fehlt ? '🔴' : '✓'}` : dk.fehlt ? '🔴 noch nicht bestellt' : '✓ vom Bestand gedeckt'}</small></span></div>`; }).join('')}`;
   }).join('');
   return `
     <div class="saison-status ${vorbei ? 'warn' : ''}">🎄 Kunden-Vorbestellung bis <b>${esc(f.kundenFristText)}</b>
@@ -2335,13 +2390,24 @@ function tkStatusHtml(x) {
   if (s.st === 'grenze') return `<span class="orange-text">🟠 ${tkMengeText(x)} · genau auf Mindestbestand</span><span class="leise">${stand}</span>`;
   return `<span class="leise">${tkMengeText(x)}${x.mb ? ' · ✓ über MB' : ''}${stand}</span>`;
 }
+const tkKurz = x => x.e === 'ez' ? `${tkBest(x)} ${tkEinh(x, tkBest(x))} = ${kg3(tkSumme(x))} kg` : `${zahlKurz(tkBest(x))} Einh. = ${tkInhalt(x, tkBest(x))}`;
+const tkOffen = x => !!S.offen['tk|' + x.id];
+function tkKopfHtml(x) {
+  const s = tkStatus(x), n = tkBest(x);
+  return `<span class="pfeil">›</span>
+    <span class="tk-k-text"><span class="a-name">${x.plu ? `<span class="artnr">${esc(x.plu)}</span> ` : ''}${esc(x.n)}</span>
+      <span class="tk-k-sub" data-tkkurz="${esc(x.id)}">${esc(tkKurz(x))}${s.st === 'unter' ? ` · <b class="rot-text">${s.nach} nachbestellen</b>` : s.st === 'grenze' ? ' · <span class="orange-text">auf MB</span>' : ''}${x.bem ? ' · 📝' : ''}</span></span>
+    <span class="tk-badge ${s.st}" data-tkbadge="${esc(x.id)}"><b>${esc(zahlKurz(n))}</b><small>${x.e === 'ez' ? tkEinh(x, n) : 'Einh.'}</small></span>`;
+}
 function tkZeileHtml(x) {
   const s = tkStatus(x), ez = x.e === 'ez';
   const info = ez ? `Einzelgewicht je ${x.en === 'Stück' ? 'Stück' : 'Kiste'}` : `${x.e === 'kg' ? esc(kg3(x.inh)) + ' kg' : esc(zahlKurz(x.inh)) + ' Stück'} je Einheit`;
   return `
-    <div class="tk-zeile ${s.st}" data-tk="${esc(x.id)}">
+    <div class="tk-zeile ${s.st} ${tkOffen(x) ? 'offen' : ''}" data-tk="${esc(x.id)}">
+      <button class="tk-kopf" data-akt="tkKlapp" data-id="${esc(x.id)}" aria-expanded="${tkOffen(x)}">${tkKopfHtml(x)}</button>
+      <div class="tk-details">
       <div class="art-text">
-        <div class="a-name">${x.plu ? `<span class="artnr">${esc(x.plu)}</span> ` : ''}${esc(x.n)}</div>
+        ${tkRastingHtml(x)}
         <div class="info">${info}${x.mb ? ` · MB ${esc(zahlKurz(x.mb))} ${tkEinh(x, x.mb)}` : ''}</div>
         ${!ez && x.gew ? `<div class="tk-gew">⚖️ Gewicht <b>${esc(kg3(x.gew))} kg</b></div>` : ''}
         ${x.bem ? `<div class="notiz">📝 ${esc(x.bem)}</div>` : ''}
@@ -2361,7 +2427,17 @@ function tkZeileHtml(x) {
         </div>
         <div class="tk-einh">Bestand (Einh.)</div>`}
       </div>
+      </div>
     </div>`;
+}
+/* Bezug zur Weihnachtsbestellung (gleiche Nummer) */
+function tkRastingHtml(x) {
+  const f = FIRMEN.find(ff => ff.saison && (S.tk[ff.id] || {})[x.id]);
+  if (!f) return '';
+  const a = alleArtikel(f).find(aa => tkZuArtikel(f, aa) === x);
+  if (!a) return '';
+  const inPE = tkInPE(x, a);
+  return `<div class="tk-rasting">🎄 Rasting-Artikel ${esc(a.artNr)} ${esc(a.n)}${inPE === null ? ' · <span class="leise">Einheit passt nicht (kg ↔ Stück) – wird nicht angerechnet</span>' : ''}</div>`;
 }
 function tkKarteHtml(f) {
   const liste = tkListe(f), unter = tkUnter(f), grenze = liste.filter(x => tkStatus(x).st === 'grenze');
@@ -2380,7 +2456,8 @@ function tkListeHtml(f) {
   const q = (UI.tkSuche || '').trim().toLowerCase();
   const liste = tkListe(f).filter(x => !q || (x.plu + ' ' + x.n).toLowerCase().includes(q));
   if (!liste.length) return q ? `<p class="leer klein">Nichts gefunden für „${esc(UI.tkSuche)}“.</p>` : '';
-  return `<section class="karte">${liste.map(tkZeileHtml).join('')}</section>`;
+  return `<div class="werkzeug-rechts"><button class="link" data-akt="tkAlle">Alle auf-/zuklappen</button></div>
+    <section class="karte">${liste.map(tkZeileHtml).join('')}</section>`;
 }
 function tkHtml(f) {
   const leer = !tkListe(f).length;
@@ -2398,9 +2475,10 @@ function tkFormHtml(f, x) {
   return `
     <h2>${x ? 'TK-Artikel bearbeiten' : 'Neuer TK-Artikel'}</h2>
     <div class="feld-reihe">
-      <label class="feld"><span>PLU (falls vorhanden)</span><input id="tk-plu" inputmode="numeric" value="${esc(x ? x.plu : '')}" autocomplete="off" placeholder="8105"></label>
+      <label class="feld"><span>PLU / Art.-Nr. (falls vorhanden)</span><input id="tk-plu" inputmode="numeric" value="${esc(x ? x.plu : '')}" autocomplete="off" placeholder="8105"></label>
       <label class="feld" style="flex:2.4"><span>Bezeichnung</span><input id="tk-n" value="${esc(x ? x.n : '')}" autocomplete="off" placeholder="Matjes Doppelfilet"></label>
     </div>
+    <p class="leise klein" id="tk-rasting" style="margin:4px 2px 0">${x ? tkPluHinweis(x.plu) : ''}</p>
     <div class="feld"><span>Einheit</span><div class="wege drei">${[['St', 'Stück', 'je Einheit'], ['kg', 'kg', 'je Einheit'], ['ez', 'Einzel­gewicht', 'je Kiste/Stück']].map(([id, t, u]) =>
       `<label class="weg"><input type="radio" name="tkE" value="${id}" ${e === id ? 'checked' : ''}><span>${t}<br><small>${u}</small></span></label>`).join('')}</div></div>
     <div id="tk-fest" ${ez ? 'hidden' : ''}>
@@ -2423,6 +2501,15 @@ function tkFormHtml(f, x) {
     <p class="leise klein" id="tk-vorschau" style="margin:8px 2px 0"></p>
     <button class="knopf ok" style="margin-top:14px" data-akt="tkSpeichern" data-id="${esc(x ? x.id : '')}">✓ Speichern</button>
     ${x ? `<div class="klein-aktionen"><button class="link rot" data-akt="tkLoeschen" data-id="${esc(x.id)}">Artikel löschen</button></div>` : ''}`;
+}
+function tkPluArtikel(plu) {
+  plu = String(plu || '').trim();
+  const f = FIRMEN.find(ff => ff.saison);
+  return plu && f ? { f, a: alleArtikel(f).find(a => String(a.artNr || '').trim() === plu) } : null;
+}
+function tkPluHinweis(plu) {
+  const r = tkPluArtikel(plu);
+  return r && r.a ? `🎄 Rasting-Artikel: <b>${esc(r.a.n)}</b> (${esc(gebindeText(r.f, r.a))}) – der Bestand wird bei der Weihnachtsbestellung berücksichtigt` : '';
 }
 function tkGewListeHtml() {
   return (UI.tkGew || []).length
@@ -2484,13 +2571,18 @@ function tkSpeichern(f, id) {
   const geaendert = !alt || tkBest(alt) !== tkBest(neu) || (e === 'ez' && JSON.stringify(alt.liste || []) !== JSON.stringify(liste));
   neu.stand = geaendert ? heuteIso() : alt.stand || heuteIso();
   (S.tk[f.id] ||= {})[neu.id] = neu;
+  if (!alt) S.offen['tk|' + neu.id] = true;   /* neu angelegt: gleich aufgeklappt zeigen */
   UI.tkGew = [];
   speichern(); schliesseOverlay(); neuZeichnen(); toast(alt ? 'Gespeichert ✓' : `„${n}“ angelegt ✓`);
 }
 function tkNachAenderung(f, x) {
   const z = $(`[data-tk="${x.id}"]`);
   if (z && x.e === 'ez') z.outerHTML = tkZeileHtml(x);
-  else if (z) { z.className = 'tk-zeile ' + tkStatus(x).st; const st = $(`[data-tkst="${x.id}"]`); if (st) st.innerHTML = tkStatusHtml(x); }
+  else if (z) {
+    z.className = `tk-zeile ${tkStatus(x).st} ${tkOffen(x) ? 'offen' : ''}`;
+    const st = $(`[data-tkst="${x.id}"]`); if (st) st.innerHTML = tkStatusHtml(x);
+    const kp = z.querySelector('.tk-kopf'); if (kp) kp.innerHTML = tkKopfHtml(x);
+  }
   const inp = $(`[data-tkbest="${x.id}"]`); if (inp && document.activeElement !== inp) inp.value = String(x.best || 0).replace('.', ',');
   const k = $('#tkKarte'); if (k) k.outerHTML = tkKarteHtml(f);
   const m = $('[data-tkzahl]'); if (m) { const n = tkUnter(f).length; m.textContent = n; m.hidden = !n; }
@@ -3095,6 +3187,8 @@ function hilfeHtml() {
       <p>Reiter <b>TK</b> › <b>＋ TK-Artikel anlegen</b>: PLU, Bezeichnung, Einheit <b>Stück</b> oder <b>kg</b> (3 Stellen nach dem Komma, z. B. 2,500), Inhalt je Einheit, Bestand und Mindestbestand – beides in Einheiten. Beispiel: 8105 Matjes Doppelfilet, 10 Stück je Einheit, Bestand 13, MB 5.</p>
       <p><b>Einzelgewicht</b> – für Kisten (oder Stücke) mit unterschiedlichem Gewicht: jede Kiste mit dem Gewicht vom Etikett eintippen (Enter oder „＋ hinzufügen“). Die App zählt Kisten und Gesamtgewicht selbst. In der Liste: <b>＋ einlagern</b> für neue Kisten, ein <b>Gewicht antippen</b> = genau diese Kiste entnehmen. Der Mindestbestand zählt in Kisten bzw. Stück.</p>
       <p>Freiwillig: <b>Gewicht in kg</b> (bei Stück/kg) und eine <b>Bemerkung</b>. PLU kann auch leer bleiben – solche Artikel stehen am Ende.</p>
+      <p>Die Liste ist eingeklappt: Name, Bestand und Ampel auf einen Blick. <b>Antippen</b> öffnet die Details mit Zähler, Gewichten und Bearbeiten.</p>
+      <p><b>Zusammenhang mit der Weihnachtsbestellung:</b> Bekommt ein TK-Artikel dieselbe Nummer wie ein Rasting-Artikel (z. B. 1311), steht der Bestand mit 🧊 beim Artikel und in der Bestellung, und er wird beim Kundenbedarf angerechnet – die Vorschläge werden kleiner. Abschalten unter Bestellung: „TK-Bestand beim Kundenbedarf anrechnen“. Bei Artikeln in kg zählt das Gewicht, bei Stück-Artikeln die Stückzahl.</p>
       <p>Den Bestand änderst du mit <b>−</b> / <b>+</b> oder tippst die Zahl direkt ein. Die App rechnet die Menge aus (13 Einheiten = 130 Stück) und merkt sich das Datum.</p>
       <p>Unter dem Mindestbestand wird der Artikel <b>rot</b> mit „… nachbestellen“, genau auf dem Mindestbestand <b>orange</b>. Oben steht die Nachbestell-Liste, am Reiter und auf der Kachel die Zahl. <b>Bestandsliste drucken</b> gibt alles als Tabelle aus – praktisch zum Bestellen.</p></details>
     <details><summary>👥 Rasting – Kundenbestellungen (Wunschzettel)</summary>
@@ -3296,7 +3390,7 @@ document.addEventListener('click', e => {
       const liste = fehlende(f, bedarf(f));
       if (!liste.length) break;
       const mm = (S.mengen[f.id] ||= {});
-      liste.forEach(b => { mm[b.key] = Math.max(mm[b.key] || 0, b.vorschlag); });
+      liste.forEach(b => { if (b.vorschlag) mm[b.key] = Math.max(mm[b.key] || 0, b.vorschlag); });
       speichern(); neuZeichnen();
       toast(`${liste.length} Vorschl${liste.length > 1 ? 'äge' : 'ag'} übernommen ✓`);
       break;
@@ -3357,6 +3451,30 @@ document.addEventListener('click', e => {
       break;
     }
     case 'tkGewAdd': tkGewHinzu(); break;
+    case 'tkKlapp': {
+      const x = (S.tk[f.id] || {})[el.dataset.id];
+      if (!x) break;
+      const offen = !tkOffen(x);
+      if (offen) S.offen['tk|' + x.id] = true; else delete S.offen['tk|' + x.id];
+      try { localStorage.setItem(SPEICHER_KEY, JSON.stringify(S)); } catch (e) { /* egal */ }
+      const z = el.closest('.tk-zeile'); if (z) z.classList.toggle('offen', offen);
+      el.setAttribute('aria-expanded', offen);
+      break;
+    }
+    case 'tkAlle': {
+      const liste = tkListe(f), alleOffen = liste.every(tkOffen);
+      liste.forEach(x => { if (alleOffen) delete S.offen['tk|' + x.id]; else S.offen['tk|' + x.id] = true; });
+      try { localStorage.setItem(SPEICHER_KEY, JSON.stringify(S)); } catch (e) { /* egal */ }
+      const l = $('#tkListe'); if (l) l.innerHTML = tkListeHtml(f);
+      break;
+    }
+    case 'tkZeigen': {
+      const id = el.dataset.id;
+      S.offen['tk|' + id] = true; UI.tkSuche = '';
+      location.hash = `#/${f.id}/tk`;
+      setTimeout(() => { const z = $(`[data-tk="${id}"]`); if (z) z.scrollIntoView({ block: 'center' }); }, 120);
+      break;
+    }
     case 'tkGewDel': if (UI.tkGew) { UI.tkGew.splice(+el.dataset.i, 1); tkFormAktualisieren(); } break;
     case 'tkEntnehmen': tkEntnehmen(f, el.dataset.id, +el.dataset.i); break;
     case 'tkEinlagern': {
@@ -3395,6 +3513,12 @@ document.addEventListener('input', e => {
   if (t.id === 'tkSuche') { UI.tkSuche = t.value; const l = $('#tkListe'); if (l && f) l.innerHTML = tkListeHtml(f); return; }
   if (t.matches('[data-tkbest]') && f) { const v = parseZahl(t.value); if (t.value.trim() !== '' && v >= 0) tkBestand(f, t.dataset.tkbest, v); return; }
   if (['tk-inh', 'tk-best'].includes(t.id)) { const v = $('#tk-vorschau'); if (v) v.innerHTML = tkVorschau(); return; }
+  if (t.id === 'tk-plu') {
+    const h = $('#tk-rasting'); if (h) h.innerHTML = tkPluHinweis(t.value);
+    const r = tkPluArtikel(t.value), n = $('#tk-n');
+    if (r && r.a && n && !n.value.trim()) n.value = r.a.n;
+    return;
+  }
   if (t.id === 'ea-inh') { const v = $('#ea-vorschau'); if (v) v.innerHTML = eaVorschau(parseZahl(t.value), $('#ea-pe').value); return; }
   if ((t.matches('[data-min]') || t.matches('[data-ist]')) && f) {
     setBestand(f, t.matches('[data-min]') ? 'min' : 'ist', t.dataset.nr, t.value);
@@ -3421,6 +3545,7 @@ document.addEventListener('change', e => {
   const t = e.target, f = UI.firma;
   if (t.matches('[data-menge]')) { setMenge(f, t.dataset.nr, t.value); return; }
   if (t.matches('[data-nurmin]')) { UI.nurMin = t.checked; renderListe(); return; }
+  if (t.matches('[data-tkanrechnen]') && f) { (S.kopf[f.id] ||= {}).tkAnrechnen = t.checked; speichern(); neuZeichnen(); return; }
   if (t.name === 'tkE' || t.name === 'tkEN') { tkFormAktualisieren(); return; }
   if (t.id === 'ea-pe') { const v = $('#ea-vorschau'); if (v) v.innerHTML = eaVorschau(parseZahl($('#ea-inh').value), t.value); return; }
   if (t.matches('[data-sichtbar]')) {
