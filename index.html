@@ -342,6 +342,7 @@ details.hist[open] summary::before{transform:rotate(90deg)}
 .kf-treffer{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--linie);background:none;padding:11px 2px;font-size:15px;color:var(--text)}
 .kf-treffer:first-child{margin-top:6px}
 .kf-treffer.schon{color:var(--leise)}
+.kf-treffer.neu{color:var(--link);font-weight:600}
 
 /* ---------- Kontakt ---------- */
 .kz{display:flex;align-items:center;border-top:1px solid var(--linie)}
@@ -434,8 +435,13 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.15';
+const APP_VERSION = '1.16';
 const VERSIONEN = [
+  { v: '1.16', datum: '30.11.2026', neu: [
+    'Wunschzettel: Artikel, die nicht im Ordersatz stehen (z. B. 1227 Karpfenfilet ohne Haut), lassen sich direkt beim Erfassen anlegen und eintragen',
+    'Die Suche unter „Weitere Produkte“ zeigt auch die vorbereiteten Artikel (1245, 1227) – ein Tipp legt sie als eigenen Artikel an',
+    'Nichts gefunden? „＋ … als eigenen Artikel anlegen“ direkt aus der Suche',
+  ]},
   { v: '1.15', datum: '29.11.2026', neu: [
     'TK-Bestand und Weihnachtsbestellung hängen zusammen: Hat ein TK-Artikel dieselbe Nummer wie ein Rasting-Artikel (z. B. 1311), steht der Bestand mit 🧊 beim Artikel und in der Bestellung',
     'Der Bestand wird beim Kundenbedarf angerechnet – die Vorschläge werden entsprechend kleiner (abschaltbar unter Bestellung)',
@@ -2302,14 +2308,29 @@ function kundeFormHtml(f) {
     </div>`;
 }
 function kfTrefferHtml(f) {
-  const q = UI.kSuche.trim().toLowerCase();
+  const roh = UI.kSuche.trim(), q = roh.toLowerCase();
   if (q.length < 2) return '';
   const drin = new Set(UI.kDraft.pos.map(z => z.nr));
   const tr = alleArtikel(f).filter(a => (a.n + ' ' + (a.artNr || '') + ' ' + a.k).toLowerCase().includes(q)).slice(0, 8);
-  if (!tr.length) return `<p class="leise klein">Nichts gefunden. Nicht im Ordersatz? Unter <b>Artikel</b> ganz unten „＋ Eigenen Artikel anlegen“.</p>`;
-  return tr.map(a => drin.has(a.nr)
+  /* vorbereitete Artikel (z. B. 1227), die noch nicht als eigener Artikel angelegt sind */
+  const vorb = (f.vorschlaege || []).filter(v => !(S.eigene[f.id] || []).some(e => e.nr === v.nr) && (v.n + ' ' + v.nr).toLowerCase().includes(q));
+  let html = tr.map(a => drin.has(a.nr)
     ? `<div class="kf-treffer schon">${esc(a.n)} <span class="leise">· schon drin</span></div>`
     : `<button class="kf-treffer" data-akt="kfAdd" data-nr="${esc(a.nr)}">＋ ${esc(a.n)} <span class="leise">· ${a.artNr ? esc(a.artNr) + ' · ' : ''}${esc(gebindeText(f, a))}</span></button>`).join('');
+  html += vorb.map(v => `<button class="kf-treffer neu" data-akt="kfVorschlag" data-nr="${esc(v.nr)}">＋ ${esc(v.n)} <span class="leise">· ${esc(v.nr)} · nicht auf dem roten Blatt – wird als eigener Artikel angelegt</span></button>`).join('');
+  if (!tr.length && !vorb.length) html = `<p class="leise klein">Nichts im Ordersatz gefunden.</p>
+    <button class="kf-treffer neu" data-akt="kfEigenNeu">＋ „${esc(roh)}“ als eigenen Artikel anlegen <span class="leise">· Frischfisch, Gebinde später unter Artikel anpassen</span></button>`;
+  return html;
+}
+/* Eigenen Artikel direkt aus dem Wunschzettel anlegen und gleich als Zeile eintragen */
+function kfEigenAnlegen(f, n, nr) {
+  const e = { id: 'e' + Date.now().toString(36), n, nr: nr || '', inh: 1, pe: 'kg', gruppe: 'F', mde: false };
+  (S.eigene[f.id] ||= []).push(e);
+  UI.kDraft.pos.push({ nr: e.id, ws: null, m: 0, e: 'g' });
+  UI.kSuche = '';
+  speichern(); neuZeichnen();
+  const inp = $(`[data-kfm="${UI.kDraft.pos.length - 1}"]`); if (inp) inp.focus();
+  toast(`„${n}“ als eigener Artikel angelegt – Gebinde später unter Artikel prüfen`);
 }
 function kfWarnungenAktualisieren(f) {
   const d = UI.kDraft;
@@ -3192,7 +3213,7 @@ function hilfeHtml() {
       <p>Den Bestand änderst du mit <b>−</b> / <b>+</b> oder tippst die Zahl direkt ein. Die App rechnet die Menge aus (13 Einheiten = 130 Stück) und merkt sich das Datum.</p>
       <p>Unter dem Mindestbestand wird der Artikel <b>rot</b> mit „… nachbestellen“, genau auf dem Mindestbestand <b>orange</b>. Oben steht die Nachbestell-Liste, am Reiter und auf der Kachel die Zahl. <b>Bestandsliste drucken</b> gibt alles als Tabelle aus – praktisch zum Bestellen.</p></details>
     <details><summary>👥 Rasting – Kundenbestellungen (Wunschzettel)</summary>
-      <p>Reiter <b>Kunden</b> › <b>＋ Wunschzettel erfassen</b>: Die App zeigt den Zettel „Ihre Wünsche“ mit denselben Nummern (1–11). Name oder Kürzel, Zettel-Nr. und Abholtag eintragen, dann die Mengen. <b>g/kg</b> antippen wechselt die Einheit. Was der Kunde auf der Rückseite zusätzlich notiert hat, suchst du unter <b>Weitere Produkte</b> aus dem ganzen Ordersatz.</p>
+      <p>Reiter <b>Kunden</b> › <b>＋ Wunschzettel erfassen</b>: Die App zeigt den Zettel „Ihre Wünsche“ mit denselben Nummern (1–11). Name oder Kürzel, Zettel-Nr. und Abholtag eintragen, dann die Mengen. <b>g/kg</b> antippen wechselt die Einheit. Was der Kunde auf der Rückseite zusätzlich notiert hat, suchst du unter <b>Weitere Produkte</b> aus dem ganzen Ordersatz. Steht etwas nicht im Ordersatz (z. B. 1227 Karpfenfilet ohne Haut), legst du es dort mit einem Tipp als eigenen Artikel an – den Gebinde-Inhalt prüfst du später unter Artikel.</p>
       <p>Mit <b>Speichern & nächster Zettel</b> geht ein ganzer Stapel schnell. Telefon und Adresse bleiben auf dem Papier.</p>
       <p>Frischfisch zählt die App automatisch zur passenden Lieferung: Abholung Di 22.12. → Lieferung Di 22.12., ab Mi 23.12. → Lieferung Mi 23.12. Bei Abholung Mo 21.12. warnt sie, weil Frischfisch erst Dienstag kommt.</p>
       <p>Unter <b>Bestellung</b> steht je Artikel, was die Kunden wollen, und ob es reicht: <b>🔴 fehlt …</b> oder <b>✓ … für die Theke</b>. „auf X Geb.“ bzw. <b>Alle Vorschläge übernehmen</b> setzt die Mindestmenge in Gebinden. Kommen nach dem Senden noch Zettel dazu, erscheinen die zusätzlichen Gebinde als 🔴 Änderung zum telefonischen Nachbestellen.</p>
@@ -3426,6 +3447,21 @@ document.addEventListener('click', e => {
       break;
     }
     case 'kfDel': if (UI.kDraft) { UI.kDraft.pos.splice(+el.dataset.i, 1); neuZeichnen(); } break;
+    case 'kfVorschlag': {
+      const v = (f.vorschlaege || []).find(x => x.nr === el.dataset.nr);
+      if (v && UI.kDraft) kfEigenAnlegen(f, v.n, v.nr);
+      break;
+    }
+    case 'kfEigenNeu': {
+      const roh = (UI.kSuche || '').trim();
+      if (!roh || !UI.kDraft) break;
+      if (/^\d+$/.test(roh)) {
+        if (f.artikel.some(a => a.artNr === roh)) { toast('Art.-Nr. ' + roh + ' steht schon im Ordersatz.'); break; }
+        const n = prompt(`Bezeichnung für Art.-Nr. ${roh}:`, '');
+        if (n && n.trim()) kfEigenAnlegen(f, n.trim(), roh);
+      } else kfEigenAnlegen(f, roh, '');
+      break;
+    }
     case 'kAlleLoeschen': {
       const ids = Object.keys(S.kunden[f.id] || {});
       if (!ids.length) break;
