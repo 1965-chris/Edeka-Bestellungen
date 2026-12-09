@@ -299,7 +299,14 @@ details.hist[open] summary::before{transform:rotate(90deg)}
 .ae-wahl:first-child{border-top:0}
 .ae-wahl input{width:22px;height:22px;flex:none;margin-top:1px}
 .ae-wahl:has(input:checked){background:#ebfbee}
-@media (prefers-color-scheme: dark){ .ae-wahl:has(input:checked){background:#16301d} }
+.bt{white-space:nowrap}
+.bt.heute{color:var(--rot);font-weight:700}
+.bp-heute{border:2px solid #2f9e44}
+.rot-text{color:var(--rot);font-weight:600}
+.ae-box{display:flex;gap:12px;align-items:flex-start;cursor:pointer;margin:0 -8px;padding:9px 8px;border-radius:8px}
+.ae-box input{width:22px;height:22px;flex:none;margin-top:1px}
+.ae-box:has(input:checked){background:#ebfbee}
+@media (prefers-color-scheme: dark){ .ae-wahl:has(input:checked),.ae-box:has(input:checked){background:#16301d} }
 .knopf:disabled{opacity:.45}
 .anruf-reihe{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .anruf-chip{background:#2f9e44;color:#fff;text-decoration:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:14.5px}
@@ -443,8 +450,18 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.17';
+const APP_VERSION = '1.19';
 const VERSIONEN = [
+  { v: '1.19', datum: '09.12.2026', neu: [
+    'Bestpreis-Artikel (nicht auf dem roten Blatt, z. B. Karpfen) stehen nicht mehr unter „Änderungen seit dem Senden“ – die bestellst du ja täglich selbst',
+    'Bestellzettel: bei jedem Bestpreis-Artikel steht der Bestelltag (Werktag vor der Lieferung), z. B. „🛒 bestellen Mo 21.12.“',
+    'Am Bestelltag oben die Karte „🛒 Heute über den Bestpreis bestellen“ mit Menge, Liefertag und Warnung, falls es für die Kunden nicht reicht',
+    'Auch auf dem Ausdruck / PDF steht der Bestelltag',
+  ]},
+  { v: '1.18', datum: '09.12.2026', neu: [
+    'Änderungen seit dem Senden: Zeilen direkt in der Liste antippen – ✓ = am Telefon durchgegeben',
+    'Der grüne Knopf zählt mit („3 durchgegeben – speichern“) und übernimmt die Haken ins Fenster',
+  ]},
   { v: '1.17', datum: '09.12.2026', neu: [
     'Rasting – Änderungen seit dem Senden: Du wählst jetzt aus, welche Artikel du telefonisch durchgegeben hast',
     'Nur die angehakten Artikel kommen in den Verlauf; der Rest bleibt in der Liste offen, z. B. für den nächsten Anruf',
@@ -1021,7 +1038,7 @@ const SYNC_KEY = 'bestellungen.sync';
 let SY = {};
 try { SY = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}') || {}; } catch (e) { SY = {}; }
 let SNAP = null, syTimer = null, syLaeuft = false, syNochmal = false;
-const UI = { tkSuche: '', firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '' };
+const UI = { tkSuche: '', firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '', aeWahl: new Set() };
 
 /* ---------- 4. Hilfsfunktionen ---------- */
 const $  = (s, r = document) => r.querySelector(s);
@@ -1070,6 +1087,12 @@ function restText(iso) {
 const WOTAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const isoKurz = iso => iso ? WOTAG[new Date(iso + 'T12:00:00').getDay()] + ' ' + iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' : '';
 const tagIso = (f, t) => { const [d, m] = t.split('.'); return `${f.frist.slice(0, 4)}-${m}-${d}`; };
+/* Bestpreis-Artikel (nicht auf dem roten Blatt): jeden Tag bestellbar, Lieferung am nächsten Werktag → Bestelltag = Werktag vor der Lieferung */
+function bestellTagIso(f, t) {
+  const d = new Date(tagIso(f, t) + 'T12:00:00');
+  do d.setDate(d.getDate() - 1); while (d.getDay() === 0);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 const aktiveKunden = f => kundenListe(f).filter(k => !k.storniert);
 const kundenListe = f => Object.values(S.kunden[f.id] || {}).sort((x, y) =>
   (x.abhol || '9').localeCompare(y.abhol || '9') || (x.storniert ? 1 : 0) - (y.storniert ? 1 : 0) || (x.uhr || '99').localeCompare(y.uhr || '99') || String(x.name).localeCompare(String(y.name), 'de'));
@@ -1911,23 +1934,25 @@ function bestellungHtml(f) {
 }
 
 /* ---------- Rasting: Bestellzettel je Liefertag, „Per MDE gesendet“, Änderungen ---------- */
+/* Änderungen nach dem Senden – nur Artikel vom roten Blatt (MDE); Bestpreis-Artikel zählen nicht */
 function saisonDeltas(f) {
   const gs = S.gesendet[f.id];
   if (!gs || !gs.mengen) return [];
   const mm = S.mengen[f.id] || {}, alle = alleArtikel(f), out = [];
   for (const key of new Set([...Object.keys(gs.mengen), ...Object.keys(mm)])) {
     const d = (mm[key] || 0) - (gs.mengen[key] || 0), a = artikelNr(f, key);
-    if (d && a) out.push({ key, a, tag: tagVon(key), d, vorher: gs.mengen[key] || 0, jetzt: mm[key] || 0 });
+    if (d && a && a.mde !== false) out.push({ key, a, tag: tagVon(key), d, vorher: gs.mengen[key] || 0, jetzt: mm[key] || 0 });   /* Bestpreis-Artikel bestellst du täglich selbst */
   }
   return out.sort((x, y) => f.tage.indexOf(x.tag) - f.tage.indexOf(y.tag) || alle.indexOf(x.a) - alle.indexOf(y.a));
 }
 function posSaisonHtml(f, p, gs, mitTag, b) {
-  const d = gs ? p.m - (gs.mengen[p.key] || 0) : 0, dk = b ? deckung(b, p.m) : null;
+  const bp = p.a.mde === false, d = gs && !bp ? p.m - (gs.mengen[p.key] || 0) : 0, dk = b ? deckung(b, p.m) : null;
+  const bt = bp ? bestellTagIso(f, p.tag) : '', btHeute = bt && bt === heuteIso();
   return `
     <div class="pos ${dk && dk.fehlt ? 'kd-fehlt' : ''}">
       <div class="art-text">
         <div class="a-name">${p.a.artNr ? `<span class="artnr">${esc(p.a.artNr)}</span> ` : ''}${esc(p.a.n)}</div>
-        <div class="info">${esc(gebindeText(f, p.a))}${mitTag ? ' · ' + esc(f.tagKurz[p.tag]) : ''}</div>
+        <div class="info">${esc(gebindeText(f, p.a))}${mitTag ? ' · ' + esc(f.tagKurz[p.tag]) : ''}${bp ? ` · <span class="bt ${btHeute ? 'heute' : ''}">🛒 bestellen ${btHeute ? 'heute' : esc(isoKurz(bt))}</span>` : ''}</div>
         <div class="preis"><b>${p.m ? `${p.m} Geb. = ${esc(inhaltText(p.a, p.m))}` : 'noch nichts bestellt'}</b>${d ? ` <span class="delta ${d > 0 ? 'plus' : 'minus'}">${d > 0 ? '+' : ''}${d} seit dem Senden</span>` : ''}</div>
         ${tkHinweisHtml(f, p.a)}
         ${b ? `<div class="kd-zeile ${dk.fehlt ? 'fehlt' : 'ok'}">👥 Kunden ${esc(peMenge(p.a, b.pe))} <span class="leise">(${b.n})</span>${b.lager ? ` · <span class="nw">🧊 ${esc(peMenge(p.a, b.lager))} vom Bestand</span>` : ''} · <span class="nw">${esc(dk.text)}</span>${dk.fehlt
@@ -1951,8 +1976,10 @@ function ansprechpartnerHtml(f, kompakt) {
     ? `<div class="anruf-reihe">${liste.map(x => `<a class="anruf-chip" href="${telHref(x.wert)}">📞 ${esc((x.name || x.label).split(' ')[0])}</a>`).join('')}</div>`
     : liste.map(kontaktZeile).join('');
 }
+const aeBoxKnopfText = n => n ? `✓ ${n} durchgegeben – speichern` : '✓ Durchgegeben – Artikel auswählen';
 function bestellungSaisonHtml(f) {
   const pos = positionen(f), gs = S.gesendet[f.id], deltas = saisonDeltas(f), hist = S.historie[f.id] || [];
+  for (const k of [...UI.aeWahl]) if (!deltas.some(x => x.key === k)) UI.aeWahl.delete(k);
   const bd = bedarf(f), fehlt = fehlende(f, bd), nKunden = aktiveKunden(f).length;
   const vorbei = new Date(f.frist).getTime() <= Date.now();
   const status = gs
@@ -1976,7 +2003,7 @@ function bestellungSaisonHtml(f) {
   const andersHtml = anders.length ? `
     <section class="karte klapp offen">
       <button class="klapp-kopf" data-akt="klapp"><span class="pfeil">›</span>
-        <span>Nicht auf dem roten Blatt<span class="sub">${anders.filter(p => p.m).length} Pos. · z. B. über den Bestpreis – getrennt bestellen${fehltText(anders)}</span></span></button>
+        <span>Nicht auf dem roten Blatt<span class="sub">${anders.filter(p => p.m).length} Pos. · Bestpreis – am Werktag vor der Lieferung bestellen${fehltText(anders)}</span></span></button>
       <div class="klapp-inhalt ohne-rand">${anders.map(p => posSaisonHtml(f, p, gs, true, bd[p.key])).join('')}</div>
     </section>` : '';
   const kundenKarte = nKunden ? `
@@ -1984,21 +2011,30 @@ function bestellungSaisonHtml(f) {
       <b>👥 ${nKunden} Kundenbestellung${nKunden > 1 ? 'en' : ''}</b> · ${Object.keys(bd).length} Artikel
       ${fehlt.length ? `<div class="kd-status">🔴 ${fehlt.length} Artikel reich${fehlt.length > 1 ? 'en' : 't'} noch nicht für die Kunden</div>
         <button class="knopf" data-akt="alleVorschlaege" style="margin-top:10px">Alle Vorschläge übernehmen (${fehlt.length})</button>
-        ${gs ? `<p class="leise klein">Übernommene Mengen erscheinen unter „Änderungen seit dem Senden“ – zum telefonischen Nachbestellen.</p>` : ''}`
+        ${gs ? `<p class="leise klein">Übernommene Mengen vom roten Blatt erscheinen unter „Änderungen seit dem Senden“ – zum telefonischen Nachbestellen. Bestpreis-Artikel bestellst du am Bestelltag selbst.</p>` : ''}`
         : `<div class="kd-status">✓ Alle Kundenwünsche sind gedeckt – der Rest geht an die Theke.</div>`}
       <a class="link" href="#/${f.id}/kunden">Kundenbestellungen ansehen ›</a>
       ${tkListe(f).some(x => alleArtikel(f).some(a => tkZuArtikel(f, a) === x)) ? `<label class="nur-min"><input type="checkbox" data-tkanrechnen ${tkAnrechnen(f) ? 'checked' : ''}>
         🧊 TK-Bestand beim Kundenbedarf anrechnen</label>` : ''}
     </div></section>` : '';
+  const heuteB = anders.filter(p => bestellTagIso(f, p.tag) === heuteIso() && (p.m || bd[p.key]));
+  const bestpreisHeute = heuteB.length ? `
+    <section class="karte bp-heute"><div class="karte-inhalt">
+      <b>🛒 Heute über den Bestpreis bestellen</b>
+      ${heuteB.map(p => { const b = bd[p.key], dk = b ? deckung(b, p.m) : null;
+        return `<div class="delta-zeile"><b>${p.m} Geb.</b> ${esc(p.a.n)}${p.a.artNr ? ' <span class="leise">(' + esc(p.a.artNr) + ')</span>' : ''}
+          <span class="leise">· ${p.m ? esc(inhaltText(p.a, p.m)) + ' · ' : ''}Lieferung ${esc(f.tagKurz[p.tag])}</span>${dk && dk.fehlt ? ` <span class="nw rot-text">${esc(dk.text)}</span>` : ''}</div>`; }).join('')}
+    </div></section>` : '';
   const aenderungen = gs && deltas.length ? `
     <section class="karte aenderungen">
       <h3>Änderungen seit dem Senden (${deltas.length})</h3>
       <div class="karte-inhalt">
-        ${deltas.map(x => `<div class="delta-zeile ${x.d > 0 ? 'plus' : 'minus'}">
-          <b>${x.d > 0 ? '🔴 +' + x.d : '🟠 ' + x.d} Geb.</b> ${esc(x.a.n)} <span class="leise">· ${esc(f.tagKurz[x.tag])} · vorher ${x.vorher}, jetzt ${x.jetzt}</span></div>`).join('')}
+        <p class="leise klein" style="margin:0 0 4px">Antippen = am Telefon durchgegeben ✓</p>
+        ${deltas.map(x => `<label class="delta-zeile ae-box ${x.d > 0 ? 'plus' : 'minus'}"><input type="checkbox" data-aebox="${esc(x.key)}" ${UI.aeWahl.has(x.key) ? 'checked' : ''}>
+          <span><b>${x.d > 0 ? '🔴 +' + x.d : '🟠 ' + x.d} Geb.</b> ${esc(x.a.n)} <span class="leise">· ${esc(f.tagKurz[x.tag])} · vorher ${x.vorher}, jetzt ${x.jetzt}</span></span></label>`).join('')}
         <p class="leise klein">🔴 nachbestellen · 🟠 weniger als gesendet – ${esc(f.info.aenderungen)}</p>
         ${ansprechpartnerHtml(f, true)}
-        <button class="knopf ok" data-akt="aenderungDurch" style="margin-top:12px">✓ Durchgegeben – Artikel auswählen</button>
+        <button class="knopf ok" data-akt="aenderungDurch" style="margin-top:12px">${aeBoxKnopfText(deltas.filter(x => UI.aeWahl.has(x.key)).length)}</button>
       </div>
     </section>` : '';
   const histHtml = hist.length ? hist.map(h => `
@@ -2013,6 +2049,7 @@ function bestellungSaisonHtml(f) {
     : `<p class="leer klein">Noch nichts. Hier erscheinen „Per MDE gesendet“ und telefonische Änderungen.</p>`;
   return `
     ${status}
+    ${bestpreisHeute}
     ${aenderungen}
     ${kundenKarte}
     ${pos.length || nKunden ? tage + andersHtml : `<p class="leer">Noch keine Mengen.<br>Unter <b>Artikel</b> trägst du je Liefertag die Anzahl <b>Gebinde</b> ein.</p>`}
@@ -2094,7 +2131,7 @@ function aenderungHtml(f) {
     <div class="ae-kopf"><span id="ae-zahl">0 von ${d.length} ausgewählt</span>
       <button class="link" data-akt="aeAlle">Alle auswählen</button></div>
     <div class="ae-liste">${d.map(x => `
-      <label class="ae-wahl ${x.d > 0 ? 'plus' : 'minus'}"><input type="checkbox" data-aewahl="${esc(x.key)}">
+      <label class="ae-wahl ${x.d > 0 ? 'plus' : 'minus'}"><input type="checkbox" data-aewahl="${esc(x.key)}" ${UI.aeWahl.has(x.key) ? 'checked' : ''}>
         <span><b>${x.d > 0 ? '🔴 +' + x.d : '🟠 ' + x.d} Geb.</b> ${esc(x.a.n)}<br>
         <span class="leise">${esc(f.tagKurz[x.tag])} · vorher ${x.vorher}, jetzt ${x.jetzt}</span></span></label>`).join('')}</div>
     <label class="feld"><span>Gesprächspartner/in bei Rasting</span><input id="ae-partner" list="ae-namen" autocomplete="off"></label>
@@ -2102,9 +2139,19 @@ function aenderungHtml(f) {
     <label class="feld"><span>Notiz</span><textarea id="ae-notiz" rows="2" placeholder="z. B. zugesagt, kommt mit der Lieferung am 22.12."></textarea></label>
     <button class="knopf ok" data-akt="aenderungOk" style="margin-top:14px" disabled>Bitte Artikel auswählen</button>`;
 }
+/* Haken in der Box „Änderungen seit dem Senden“: Knopf-Text ohne Neuzeichnen anpassen */
+function aeBoxAktualisieren() {
+  const n = $$('[data-aebox]').filter(x => x.checked).length, k = $('[data-akt=aenderungDurch]');
+  if (k) k.textContent = aeBoxKnopfText(n);
+}
 /* Zähler und Speichern-Knopf im Auswahl-Fenster aktualisieren */
 function aeAuswahlAktualisieren() {
   const alle = $$('[data-aewahl]'), n = alle.filter(x => x.checked).length;
+  for (const x of alle) {
+    if (x.checked) UI.aeWahl.add(x.dataset.aewahl); else UI.aeWahl.delete(x.dataset.aewahl);
+    const b = $(`[data-aebox="${CSS.escape(x.dataset.aewahl)}"]`); if (b) b.checked = x.checked;
+  }
+  aeBoxAktualisieren();
   const z = $('#ae-zahl'); if (z) z.textContent = `${n} von ${alle.length} ausgewählt`;
   const k = $('[data-akt=aenderungOk]');
   if (k) { k.disabled = !n; k.textContent = n ? `✓ ${n} ${n === 1 ? 'Änderung' : 'Änderungen'} speichern` : 'Bitte Artikel auswählen'; }
@@ -2118,6 +2165,7 @@ function aenderungOk(f) {
   const neu = Object.assign({}, S.gesendet[f.id].mengen);
   for (const x of d) { if (x.jetzt > 0) neu[x.key] = x.jetzt; else delete neu[x.key]; }
   S.gesendet[f.id] = Object.assign({}, S.gesendet[f.id], { mengen: neu });
+  for (const x of d) UI.aeWahl.delete(x.key);
   const rest = saisonDeltas(f).length;
   speichern(); schliesseOverlay(); neuZeichnen();
   toast(rest ? `${d.length} gemerkt ✓ · ${rest} noch offen` : 'Änderungen gemerkt ✓');
@@ -2172,7 +2220,7 @@ function eigenLoeschen(f, id) {
 function druckSaisonHtml(f) {
   const pos = positionen(f), gs = S.gesendet[f.id], bd = bedarf(f), mitK = Object.keys(bd).length > 0;
   const tabelle = (liste, mitTag) => `<table class="d-pos"><thead><tr><th>Art.-Nr.</th><th>Bezeichnung</th><th class="r">Gebinde</th><th class="r">Inhalt/Geb.</th><th class="r">Menge</th>${mitK ? '<th class="r">davon Kunden</th>' : ''}</tr></thead>
-    <tbody>${liste.map(p => `<tr><td>${esc(p.a.artNr || '')}</td><td>${esc(p.a.n)}${mitTag ? ' <span class="d-klein">(' + esc(f.tagKurz[p.tag]) + ')</span>' : ''}</td>
+    <tbody>${liste.map(p => `<tr><td>${esc(p.a.artNr || '')}</td><td>${esc(p.a.n)}${mitTag ? ' <span class="d-klein">(' + esc(f.tagKurz[p.tag]) + (p.a.mde === false ? ' · bestellen ' + esc(isoKurz(bestellTagIso(f, p.tag))) : '') + ')</span>' : ''}</td>
       <td class="m">${p.m}</td><td class="r">${zahlKurz(p.a.inh)} ${esc(peText(p.a.pe))}</td><td class="r">${esc(inhaltText(p.a, p.m))}</td>${mitK
       ? `<td class="r">${bd[p.key] ? esc(peMenge(p.a, bd[p.key].pe)) + (deckung(bd[p.key], p.m).fehlt ? ' ⚠' : '') : ''}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   let html = `
@@ -2183,7 +2231,7 @@ function druckSaisonHtml(f) {
     if (liste.length) html += `<h3 class="d-tag">${esc(f.info.liefertage[t])}</h3>` + tabelle(liste, false);
   }
   const anders = pos.filter(p => p.a.mde === false);
-  if (anders.length) html += `<h3 class="d-tag">Nicht auf dem roten Blatt</h3>` + tabelle(anders, true);
+  if (anders.length) html += `<h3 class="d-tag">Nicht auf dem roten Blatt – Bestpreis, am Werktag vor der Lieferung bestellen</h3>` + tabelle(anders, true);
   return html + `<div class="d-fuss">${pos.length} Positionen · erstellt mit der App „Bestellungen“</div>`;
 }
 
@@ -3231,7 +3279,8 @@ function hilfeHtml() {
     <details><summary>🐟 Rasting – Weihnachtsbestellung</summary>
       <p>Bei Rasting trägst du unter <b>Artikel</b> je Liefertag die Anzahl <b>Gebinde</b> ein – genau die Zahl, die aufs rote Sendeblatt bzw. ins MDE kommt. Unter jedem Zähler steht, was das in kg (bzw. Stück/Packungen) bedeutet, z. B. 3 Gebinde Lachsfilet Trim D = 15 kg.</p>
       <p>Der <b>Bestellzettel</b> sortiert alles nach Liefertagen, oben läuft der Countdown bis zur Abgabe (Fr 04.12., 12 Uhr). Nach dem Eintippen ins MDE: <b>📟 Per MDE gesendet</b>.</p>
-      <p>Änderst du danach Mengen, zeigt die App die Differenz: 🔴 = nachbestellen, 🟠 = weniger als gesendet – mit Anruf-Knopf zu den Ansprechpartnern. Nach dem Telefonat <b>Durchgegeben – Artikel auswählen</b> antippen und die Artikel anhaken, die du durchgegeben hast (oder „Alle auswählen“). Sie stehen dann mit Gesprächspartner im Verlauf; was du nicht anhakst, bleibt offen – z. B. für den nächsten Anruf.</p>
+      <p>Änderst du danach Mengen, zeigt die App die Differenz: 🔴 = nachbestellen, 🟠 = weniger als gesendet – mit Anruf-Knopf zu den Ansprechpartnern. Beim Telefonat tippst du die Zeilen an, die du durchgegeben hast (✓), danach den grünen Knopf <b>… durchgegeben – speichern</b>. Im Fenster kannst du die Auswahl noch ändern oder „Alle auswählen“. Sie stehen dann mit Gesprächspartner im Verlauf; was du nicht anhakst, bleibt offen – z. B. für den nächsten Anruf.</p>
+      <p><b>Bestpreis-Artikel</b> (nicht auf dem roten Blatt, z. B. Karpfen) kannst du jeden Tag bestellen, geliefert wird am nächsten Werktag. Sie stehen deshalb nicht unter „Änderungen seit dem Senden“. Stattdessen zeigt der Bestellzettel bei jeder Zeile <b>🛒 bestellen Mo 21.12.</b>, und am Bestelltag erscheint oben die Karte <b>„Heute über den Bestpreis bestellen“</b> – mit Menge und Hinweis, falls es für die Kunden nicht reicht.</p>
       <p><b>Eigene Artikel</b> (z. B. Karpfen über den Bestpreis) legst du unter Artikel ganz unten an. Ändern – Gebinde-Inhalt, Einheit, Liefertag, rotes Blatt – mit <b>✏️ Bearbeiten</b> direkt am Artikel oder unten in der Liste „Deine eigenen Artikel“.</p></details>
     <details><summary>🧊 Rasting – TK-Bestandsliste</summary>
       <p>Reiter <b>TK</b> › <b>＋ TK-Artikel anlegen</b>: PLU, Bezeichnung, Einheit <b>Stück</b> oder <b>kg</b> (3 Stellen nach dem Komma, z. B. 2,500), Inhalt je Einheit, Bestand und Mindestbestand – beides in Einheiten. Beispiel: 8105 Matjes Doppelfilet, 10 Stück je Einheit, Bestand 13, MB 5.</p>
@@ -3413,7 +3462,7 @@ document.addEventListener('click', e => {
       break;
     }
     case 'mdeGesendet': mdeGesendet(f); break;
-    case 'aenderungDurch': zeigeOverlay(aenderungHtml(f)); break;
+    case 'aenderungDurch': zeigeOverlay(aenderungHtml(f)); aeAuswahlAktualisieren(); break;
     case 'aenderungOk': aenderungOk(f); break;
     case 'aeAlle': {
       const alle = $$('[data-aewahl]'), an = !alle.every(x => x.checked);
@@ -3615,6 +3664,7 @@ document.addEventListener('change', e => {
   if (t.matches('[data-menge]')) { setMenge(f, t.dataset.nr, t.value); return; }
   if (t.matches('[data-nurmin]')) { UI.nurMin = t.checked; renderListe(); return; }
   if (t.matches('[data-aewahl]')) { aeAuswahlAktualisieren(); return; }
+  if (t.matches('[data-aebox]')) { if (t.checked) UI.aeWahl.add(t.dataset.aebox); else UI.aeWahl.delete(t.dataset.aebox); aeBoxAktualisieren(); return; }
   if (t.matches('[data-tkanrechnen]') && f) { (S.kopf[f.id] ||= {}).tkAnrechnen = t.checked; speichern(); neuZeichnen(); return; }
   if (t.name === 'tkE' || t.name === 'tkEN') { tkFormAktualisieren(); return; }
   if (t.id === 'ea-pe') { const v = $('#ea-vorschau'); if (v) v.innerHTML = eaVorschau(parseZahl($('#ea-inh').value), t.value); return; }
