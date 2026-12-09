@@ -303,6 +303,8 @@ details.hist[open] summary::before{transform:rotate(90deg)}
 .bt.heute{color:var(--rot);font-weight:700}
 .bp-heute{border:2px solid #2f9e44}
 .rot-text{color:var(--rot);font-weight:600}
+.dw-schnell{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px}
+.dw-schnell button{flex:1 1 auto;padding:9px 10px;border:1px solid var(--linie);border-radius:10px;background:var(--karte);color:var(--text);font:inherit;font-size:14.5px;font-weight:600}
 .ae-box{display:flex;gap:12px;align-items:flex-start;cursor:pointer;margin:0 -8px;padding:9px 8px;border-radius:8px}
 .ae-box input{width:22px;height:22px;flex:none;margin-top:1px}
 .ae-box:has(input:checked){background:#ebfbee}
@@ -450,8 +452,13 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.20';
+const APP_VERSION = '1.21';
 const VERSIONEN = [
+  { v: '1.21', datum: '09.12.2026', neu: [
+    'Rasting – Drucken / PDF: Du wählst aus, welche Bereiche mitkommen – einzelne Liefertage des roten Blatts und/oder „Nicht auf dem roten Blatt“ (Bestpreis)',
+    'Schnellwahl „Nur rotes Blatt“, „Nur Bestpreis“, „Alle“; der Knopf zeigt, wie viele Positionen gedruckt werden; die Auswahl bleibt bis zum nächsten Start gemerkt',
+    'Nur Bestpreis gedruckt: Überschrift „Bestpreis-Bestellung Fisch“, Zeilen nach Liefertag sortiert mit „bestellen bis …“',
+  ]},
   { v: '1.20', datum: '09.12.2026', neu: [
     'Bestpreis-Artikel (Karpfen 1245, Karpfenfilet 1227 und alles „nicht auf dem roten Blatt“) sind nicht mehr an Di 22.12. gebunden: Lieferung passend zum Abholtag, an jedem Werktag bis Mi 23.12.',
     'Wunschzettel: Abholung Mo 21.12. mit Karpfen – keine Warnung „Abholtag passt nicht“ mehr, der Karpfen kommt Mo 21.12.',
@@ -1048,7 +1055,7 @@ const SYNC_KEY = 'bestellungen.sync';
 let SY = {};
 try { SY = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}') || {}; } catch (e) { SY = {}; }
 let SNAP = null, syTimer = null, syLaeuft = false, syNochmal = false;
-const UI = { tkSuche: '', firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '', aeWahl: new Set() };
+const UI = { tkSuche: '', firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '', aeWahl: new Set(), druckWahl: {} };
 
 /* ---------- 4. Hilfsfunktionen ---------- */
 const $  = (s, r = document) => r.querySelector(s);
@@ -2077,7 +2084,7 @@ function bestellungSaisonHtml(f) {
     ${pos.length || nKunden ? tage + andersHtml : `<p class="leer">Noch keine Mengen.<br>Unter <b>Artikel</b> trägst du je Liefertag die Anzahl <b>Gebinde</b> ein.</p>`}
     <div class="aktionen">
       ${!gs && pos.length ? `<button class="knopf ok" data-akt="mdeGesendet">📟 Per MDE gesendet ✓</button>` : ''}
-      ${pos.length ? `<button class="knopf" data-akt="drucken">🖨 Liste je Liefertag drucken / PDF</button>` : ''}
+      ${pos.length ? `<button class="knopf" data-akt="drucken">🖨 Drucken / PDF – Bereiche auswählen</button>` : ''}
       <div class="klein-aktionen">
         ${gs ? `<button class="link" data-akt="gesendetZurueck">„Gesendet“ zurücknehmen</button>` : ''}
         ${!gs && pos.length ? `<button class="link rot" data-akt="leeren">Leeren</button>` : ''}
@@ -2239,22 +2246,65 @@ function eigenLoeschen(f, id) {
   for (const k of Object.keys(mm)) if (k.startsWith(id + '@')) delete mm[k];
   speichern(); schliesseOverlay(); neuZeichnen();
 }
-function druckSaisonHtml(f) {
+/* Druck-Auswahl (Rasting): Bereiche = jeder Liefertag des roten Blatts + „Nicht auf dem roten Blatt“ (Bestpreis) */
+function druckBereiche(f) {
+  const pos = positionen(f), out = [];
+  for (const t of f.tage) {
+    const n = pos.filter(p => p.tag === t && p.a.mde !== false).length;
+    if (n) out.push({ id: 't' + t, titel: f.info.liefertage[t] || f.tagKurz[t], sub: 'rotes Blatt', n });
+  }
+  const nb = pos.filter(p => p.a.mde === false).length;
+  if (nb) out.push({ id: 'bp', titel: 'Nicht auf dem roten Blatt', sub: 'Bestpreis', n: nb });
+  return out;
+}
+function druckWahlHtml(f) {
+  const ber = druckBereiche(f), w = UI.druckWahl[f.id], beide = ber.some(b => b.id === 'bp') && ber.some(b => b.id !== 'bp');
+  return `
+    <h2>Was möchtest du drucken?</h2>
+    <p class="leise" style="margin:0 0 6px">Hake die Bereiche an, die auf den Ausdruck bzw. in die PDF sollen.</p>
+    <div class="dw-schnell">${beide ? `<button data-akt="dwSchnell" data-w="rot">Nur rotes Blatt</button><button data-akt="dwSchnell" data-w="bp">Nur Bestpreis</button>` : ''}
+      <button data-akt="dwSchnell" data-w="alle">Alle</button></div>
+    <div class="ae-liste">${ber.map(b => `
+      <label class="ae-wahl"><input type="checkbox" data-dwahl="${esc(b.id)}" ${!w || w.includes(b.id) ? 'checked' : ''}>
+        <span><b>${esc(b.titel)}</b><br><span class="leise">${esc(b.sub)} · ${b.n} Pos.</span></span></label>`).join('')}</div>
+    <button class="knopf ok" data-akt="druckWahlOk" style="margin-top:14px">🖨 Drucken / PDF</button>`;
+}
+function dwAktualisieren(f) {
+  const alle = $$('[data-dwahl]'), an = alle.filter(x => x.checked), k = $('[data-akt=druckWahlOk]');
+  const ber = druckBereiche(f);
+  const n = ber.filter(b => an.some(x => x.dataset.dwahl === b.id)).reduce((s, b) => s + b.n, 0);
+  if (k) { k.disabled = !an.length; k.textContent = an.length ? `🖨 ${an.length === alle.length ? 'Alles drucken' : 'Drucken / PDF'} · ${n} Pos.` : 'Bitte Bereich auswählen'; }
+}
+function druckWahlOk(f) {
+  const wahl = $$('[data-dwahl]').filter(x => x.checked).map(x => x.dataset.dwahl), alle = $$('[data-dwahl]').length;
+  if (!wahl.length) { toast('Bitte mindestens einen Bereich auswählen'); return; }
+  if (wahl.length === alle) delete UI.druckWahl[f.id]; else UI.druckWahl[f.id] = wahl;
+  schliesseOverlay();
+  const nurBp = wahl.length === 1 && wahl[0] === 'bp';
+  ausgeben(druckSaisonHtml(f, wahl), nurBp ? `Bestpreis-Bestellung ${f.name}` : `Weihnachtsbestellung ${f.name}`,
+    `${nurBp ? 'Bestpreis' : 'Weihnachtsbestellung'}_${f.name}_${heuteIso()}`);
+}
+function druckSaisonHtml(f, wahl) {
+  const mit = id => !wahl || wahl.includes(id), nurBp = !!wahl && wahl.length === 1 && wahl[0] === 'bp';
   const pos = positionen(f), gs = S.gesendet[f.id], bd = bedarf(f), mitK = Object.keys(bd).length > 0;
+  const teil = wahl ? druckBereiche(f).filter(b => wahl.includes(b.id)) : null, alleB = druckBereiche(f).length;
   const tabelle = (liste, mitTag) => `<table class="d-pos"><thead><tr><th>Art.-Nr.</th><th>Bezeichnung</th><th class="r">Gebinde</th><th class="r">Inhalt/Geb.</th><th class="r">Menge</th>${mitK ? '<th class="r">davon Kunden</th>' : ''}</tr></thead>
     <tbody>${liste.map(p => `<tr><td>${esc(p.a.artNr || '')}</td><td>${esc(p.a.n)}${mitTag ? ' <span class="d-klein">(Lieferung ' + esc(f.tagKurz[p.tag]) + (p.a.mde === false ? ' · bestellen bis ' + esc(isoKurz(bestellTagIso(f, p.tag))) : '') + ')</span>' : ''}</td>
       <td class="m">${p.m}</td><td class="r">${zahlKurz(p.a.inh)} ${esc(peText(p.a.pe))}</td><td class="r">${esc(inhaltText(p.a, p.m))}</td>${mitK
       ? `<td class="r">${bd[p.key] ? esc(peMenge(p.a, bd[p.key].pe)) + (deckung(bd[p.key], p.m).fehlt ? ' ⚠' : '') : ''}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   let html = `
-    <div class="d-kopf"><div><div class="d-titel">Weihnachtsbestellung Fisch</div><div>${esc(f.vollname)}</div></div><div>Stand: ${heuteDe()}</div></div>
-    <div class="d-weg">${gs ? 'Per MDE gesendet am ' + esc(gs.datum) : 'Abgabe per MDE bis ' + esc(f.fristText)} · Mengen in Gebinden</div>`;
+    <div class="d-kopf"><div><div class="d-titel">${nurBp ? 'Bestpreis-Bestellung Fisch' : 'Weihnachtsbestellung Fisch'}</div><div>${esc(f.vollname)}</div></div><div>Stand: ${heuteDe()}</div></div>
+    <div class="d-weg">${nurBp ? 'Bestpreis – Lieferung passend zum Abholtag, bis ' + esc(BESTPREIS_BIS)
+      : gs ? 'Per MDE gesendet am ' + esc(gs.datum) : 'Abgabe per MDE bis ' + esc(f.fristText)} · Mengen in Gebinden</div>
+    ${teil && teil.length < alleB && !nurBp ? `<div class="d-klein" style="margin:-4px 0 8px">Auswahl: ${teil.map(b => esc(b.id === 'bp' ? 'Bestpreis' : f.tagKurz[b.id.slice(1)])).join(', ')}</div>` : ''}`;
+  let n = 0;
   for (const t of f.tage) {
-    const liste = pos.filter(p => p.tag === t && p.a.mde !== false);
-    if (liste.length) html += `<h3 class="d-tag">${esc(f.info.liefertage[t])}</h3>` + tabelle(liste, false);
+    const liste = mit('t' + t) ? pos.filter(p => p.tag === t && p.a.mde !== false) : [];
+    if (liste.length) { n += liste.length; html += `<h3 class="d-tag">${esc(f.info.liefertage[t])}</h3>` + tabelle(liste, false); }
   }
-  const anders = pos.filter(p => p.a.mde === false);
-  if (anders.length) html += `<h3 class="d-tag">Nicht auf dem roten Blatt – Bestpreis, ab sofort bestellbar, spätestens am Werktag vor der Lieferung</h3>` + tabelle(anders, true);
-  return html + `<div class="d-fuss">${pos.length} Positionen · erstellt mit der App „Bestellungen“</div>`;
+  const anders = mit('bp') ? pos.filter(p => p.a.mde === false).sort((x, y) => f.tage.indexOf(x.tag) - f.tage.indexOf(y.tag)) : [];
+  if (anders.length) { n += anders.length; html += `<h3 class="d-tag">Nicht auf dem roten Blatt – Bestpreis, ab sofort bestellbar, spätestens am Werktag vor der Lieferung</h3>` + tabelle(anders, true); }
+  return html + `<div class="d-fuss">${n} Position${n === 1 ? '' : 'en'} · erstellt mit der App „Bestellungen“</div>`;
 }
 
 /* ---------- Kundenbestellungen (Rasting-Wunschzettel) ---------- */
@@ -2864,6 +2914,7 @@ function druckHtml(f) {
 }
 function drucken(f) {
   if (!positionen(f).length) { toast('Der Bestellzettel ist leer.'); return; }
+  if (f.saison && druckBereiche(f).length > 1) { zeigeOverlay(druckWahlHtml(f)); dwAktualisieren(f); return; }
   ausgeben(druckHtml(f), f.saison ? `Weihnachtsbestellung ${f.name}` : `Bestellung ${f.name} ${heuteDe()}`,
     `${f.saison ? 'Weihnachtsbestellung' : 'Bestellung'}_${f.name}_${heuteIso()}`);
 }
@@ -3280,7 +3331,8 @@ function hilfeHtml() {
       <p>Kommt die Ware, tippst du im aufgeklappten Eintrag auf <b>📦 Heute geliefert</b>. Mit <b>✏️ Bearbeiten</b> stellst du ein anderes Lieferdatum ein, markierst eine Bestellung als <b>storniert</b> oder änderst Datum, Bestellweg, Gesprächspartner und Notiz (z. B. „Teillieferung, Rest kommt Freitag“). Offene Lieferungen sind mit ⏳ markiert – auch auf der Kachel.</p></details>
     <details><summary>🖨 Drucken, PDF, Fax</summary>
       <p>Alle Ausdrucke (Bestellzettel, Rasting-Liste, Abholliste, TK-Liste) macht die App als <b>PDF</b>. Auf iPhone/iPad öffnet sich danach „Teilen“: <b>Drucken</b> für den WLAN-Drucker, <b>In Dateien sichern</b>, <b>Mail</b> (die PDF hängt dann an) oder eine Fax-App.</p>
-      <p>Am Laptop erscheint der normale Druckdialog des Browsers – dort geht auch „Als PDF speichern“.</p></details>
+      <p>Am Laptop erscheint der normale Druckdialog des Browsers – dort geht auch „Als PDF speichern“.</p>
+      <p><b>Rasting:</b> Bei <b>🖨 Drucken / PDF – Bereiche auswählen</b> hakst du an, was mit soll: einzelne Liefertage des roten Blatts und/oder <b>Nicht auf dem roten Blatt</b> (Bestpreis). Schnellwahl: <b>Nur rotes Blatt</b>, <b>Nur Bestpreis</b>, <b>Alle</b>. Die App merkt sich deine Auswahl bis zum nächsten Start.</p></details>
     <details><summary>📋 Mindestbestand & Bestand zählen</summary>
       <p>Unter <b>Produkte</b> › <b>Bestand</b> stehen bei jedem Produkt zwei Felder: <b>Min.</b> = Mindestbestand (einmal eintragen, bleibt) und <b>Bestand</b> = was gerade da ist. Beides in der Bestelleinheit (VPE, Karton, Rolle), Kommazahlen gehen.</p>
       <p>Liegt der Bestand unter dem Mindestbestand, wird das Produkt rot markiert und die fehlende Menge vorgeschlagen – einzeln „übernehmen“ oder <b>Alle Vorschläge übernehmen</b>.</p>
@@ -3405,6 +3457,12 @@ document.addEventListener('click', e => {
       break;
     }
     case 'drucken': drucken(f); break;
+    case 'druckWahlOk': druckWahlOk(f); break;
+    case 'dwSchnell': {
+      const w = el.dataset.w;
+      $$('[data-dwahl]').forEach(x => { x.checked = w === 'alle' || (w === 'bp' ? x.dataset.dwahl === 'bp' : x.dataset.dwahl !== 'bp'); });
+      dwAktualisieren(f); break;
+    }
     case 'mail': location.href = mailHref(f); break;
     case 'teilen': teilen(f); break;
     case 'ablegen':
@@ -3686,6 +3744,7 @@ document.addEventListener('change', e => {
   if (t.matches('[data-menge]')) { setMenge(f, t.dataset.nr, t.value); return; }
   if (t.matches('[data-nurmin]')) { UI.nurMin = t.checked; renderListe(); return; }
   if (t.matches('[data-aewahl]')) { aeAuswahlAktualisieren(); return; }
+  if (t.matches('[data-dwahl]') && f) { dwAktualisieren(f); return; }
   if (t.matches('[data-aebox]')) { if (t.checked) UI.aeWahl.add(t.dataset.aebox); else UI.aeWahl.delete(t.dataset.aebox); aeBoxAktualisieren(); return; }
   if (t.matches('[data-tkanrechnen]') && f) { (S.kopf[f.id] ||= {}).tkAnrechnen = t.checked; speichern(); neuZeichnen(); return; }
   if (t.name === 'tkE' || t.name === 'tkEN') { tkFormAktualisieren(); return; }
