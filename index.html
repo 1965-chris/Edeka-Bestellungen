@@ -293,6 +293,14 @@ details.hist[open] summary::before{transform:rotate(90deg)}
 .delta-zeile{padding:6px 0;border-top:1px solid var(--linie);font-size:14.5px}
 .delta-zeile:first-child{border-top:0}
 .delta-liste{padding-left:20px}
+.ae-kopf{display:flex;justify-content:space-between;align-items:center;margin:8px 0 4px;font-size:14px;font-weight:600}
+.ae-liste{border:1px solid var(--linie);border-radius:12px;overflow:hidden}
+.ae-wahl{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border-top:1px solid var(--linie);font-size:14.5px;line-height:1.35}
+.ae-wahl:first-child{border-top:0}
+.ae-wahl input{width:22px;height:22px;flex:none;margin-top:1px}
+.ae-wahl:has(input:checked){background:#ebfbee}
+@media (prefers-color-scheme: dark){ .ae-wahl:has(input:checked){background:#16301d} }
+.knopf:disabled{opacity:.45}
 .anruf-reihe{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .anruf-chip{background:#2f9e44;color:#fff;text-decoration:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:14.5px}
 .feld-reihe{display:flex;gap:10px}
@@ -435,8 +443,13 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.16';
+const APP_VERSION = '1.17';
 const VERSIONEN = [
+  { v: '1.17', datum: '09.12.2026', neu: [
+    'Rasting – Änderungen seit dem Senden: Du wählst jetzt aus, welche Artikel du telefonisch durchgegeben hast',
+    'Nur die angehakten Artikel kommen in den Verlauf; der Rest bleibt in der Liste offen, z. B. für den nächsten Anruf',
+    '„Alle auswählen“ für den Fall, dass alles durchgegeben wurde',
+  ]},
   { v: '1.16', datum: '30.11.2026', neu: [
     'Wunschzettel: Artikel, die nicht im Ordersatz stehen (z. B. 1227 Karpfenfilet ohne Haut), lassen sich direkt beim Erfassen anlegen und eintragen',
     'Die Suche unter „Weitere Produkte“ zeigt auch die vorbereiteten Artikel (1245, 1227) – ein Tipp legt sie als eigenen Artikel an',
@@ -1985,7 +1998,7 @@ function bestellungSaisonHtml(f) {
           <b>${x.d > 0 ? '🔴 +' + x.d : '🟠 ' + x.d} Geb.</b> ${esc(x.a.n)} <span class="leise">· ${esc(f.tagKurz[x.tag])} · vorher ${x.vorher}, jetzt ${x.jetzt}</span></div>`).join('')}
         <p class="leise klein">🔴 nachbestellen · 🟠 weniger als gesendet – ${esc(f.info.aenderungen)}</p>
         ${ansprechpartnerHtml(f, true)}
-        <button class="knopf ok" data-akt="aenderungDurch" style="margin-top:12px">✓ Änderungen telefonisch durchgegeben</button>
+        <button class="knopf ok" data-akt="aenderungDurch" style="margin-top:12px">✓ Durchgegeben – Artikel auswählen</button>
       </div>
     </section>` : '';
   const histHtml = hist.length ? hist.map(h => `
@@ -2077,21 +2090,37 @@ function aenderungHtml(f) {
   const namen = [...new Set([...kontaktNamen(f), ...(stammFirma(f).kontakt || []).map(k => k.label), ...(S.historie[f.id] || []).map(h => h.partner).filter(Boolean)])];
   return `
     <h2>Änderungen durchgegeben</h2>
-    <ul class="delta-liste">${d.map(x => `<li><b>${x.d > 0 ? '+' : ''}${x.d} Geb.</b> ${esc(x.a.n)} <span class="leise">(${esc(f.tagKurz[x.tag])})</span></li>`).join('')}</ul>
+    <p class="leise" style="margin:0 0 6px">Hake an, was du am Telefon durchgegeben hast. Der Rest bleibt unter „Änderungen seit dem Senden“ offen.</p>
+    <div class="ae-kopf"><span id="ae-zahl">0 von ${d.length} ausgewählt</span>
+      <button class="link" data-akt="aeAlle">Alle auswählen</button></div>
+    <div class="ae-liste">${d.map(x => `
+      <label class="ae-wahl ${x.d > 0 ? 'plus' : 'minus'}"><input type="checkbox" data-aewahl="${esc(x.key)}">
+        <span><b>${x.d > 0 ? '🔴 +' + x.d : '🟠 ' + x.d} Geb.</b> ${esc(x.a.n)}<br>
+        <span class="leise">${esc(f.tagKurz[x.tag])} · vorher ${x.vorher}, jetzt ${x.jetzt}</span></span></label>`).join('')}</div>
     <label class="feld"><span>Gesprächspartner/in bei Rasting</span><input id="ae-partner" list="ae-namen" autocomplete="off"></label>
     <datalist id="ae-namen">${namen.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <label class="feld"><span>Notiz</span><textarea id="ae-notiz" rows="2" placeholder="z. B. zugesagt, kommt mit der Lieferung am 22.12."></textarea></label>
-    <button class="knopf ok" data-akt="aenderungOk" style="margin-top:14px">✓ Speichern</button>`;
+    <button class="knopf ok" data-akt="aenderungOk" style="margin-top:14px" disabled>Bitte Artikel auswählen</button>`;
+}
+/* Zähler und Speichern-Knopf im Auswahl-Fenster aktualisieren */
+function aeAuswahlAktualisieren() {
+  const alle = $$('[data-aewahl]'), n = alle.filter(x => x.checked).length;
+  const z = $('#ae-zahl'); if (z) z.textContent = `${n} von ${alle.length} ausgewählt`;
+  const k = $('[data-akt=aenderungOk]');
+  if (k) { k.disabled = !n; k.textContent = n ? `✓ ${n} ${n === 1 ? 'Änderung' : 'Änderungen'} speichern` : 'Bitte Artikel auswählen'; }
+  const a = $('[data-akt=aeAlle]'); if (a) a.textContent = n === alle.length ? 'Keine auswählen' : 'Alle auswählen';
 }
 function aenderungOk(f) {
-  const d = saisonDeltas(f);
-  if (!d.length) { schliesseOverlay(); return; }
+  const wahl = new Set($$('[data-aewahl]').filter(x => x.checked).map(x => x.dataset.aewahl));
+  const d = saisonDeltas(f).filter(x => wahl.has(x.key));
+  if (!d.length) { toast('Bitte mindestens einen Artikel auswählen'); return; }
   histEintrag(f, 'telefon', $('#ae-partner').value.trim(), $('#ae-notiz').value.trim(), d.map(x => ({ nr: x.key, m: x.d })));
-  const neu = {};
-  for (const [k, v] of Object.entries(S.mengen[f.id] || {})) if (v > 0) neu[k] = v;
+  const neu = Object.assign({}, S.gesendet[f.id].mengen);
+  for (const x of d) { if (x.jetzt > 0) neu[x.key] = x.jetzt; else delete neu[x.key]; }
   S.gesendet[f.id] = Object.assign({}, S.gesendet[f.id], { mengen: neu });
+  const rest = saisonDeltas(f).length;
   speichern(); schliesseOverlay(); neuZeichnen();
-  toast('Änderungen gemerkt ✓');
+  toast(rest ? `${d.length} gemerkt ✓ · ${rest} noch offen` : 'Änderungen gemerkt ✓');
 }
 /* Eigene Artikel (nur Rasting) */
 function eigenHtml(f, id) {
@@ -3202,7 +3231,7 @@ function hilfeHtml() {
     <details><summary>🐟 Rasting – Weihnachtsbestellung</summary>
       <p>Bei Rasting trägst du unter <b>Artikel</b> je Liefertag die Anzahl <b>Gebinde</b> ein – genau die Zahl, die aufs rote Sendeblatt bzw. ins MDE kommt. Unter jedem Zähler steht, was das in kg (bzw. Stück/Packungen) bedeutet, z. B. 3 Gebinde Lachsfilet Trim D = 15 kg.</p>
       <p>Der <b>Bestellzettel</b> sortiert alles nach Liefertagen, oben läuft der Countdown bis zur Abgabe (Fr 04.12., 12 Uhr). Nach dem Eintippen ins MDE: <b>📟 Per MDE gesendet</b>.</p>
-      <p>Änderst du danach Mengen, zeigt die App die Differenz: 🔴 = nachbestellen, 🟠 = weniger als gesendet – mit Anruf-Knopf zu den Ansprechpartnern. Nach dem Telefonat <b>Änderungen telefonisch durchgegeben</b> antippen, dann steht es mit Gesprächspartner im Verlauf.</p>
+      <p>Änderst du danach Mengen, zeigt die App die Differenz: 🔴 = nachbestellen, 🟠 = weniger als gesendet – mit Anruf-Knopf zu den Ansprechpartnern. Nach dem Telefonat <b>Durchgegeben – Artikel auswählen</b> antippen und die Artikel anhaken, die du durchgegeben hast (oder „Alle auswählen“). Sie stehen dann mit Gesprächspartner im Verlauf; was du nicht anhakst, bleibt offen – z. B. für den nächsten Anruf.</p>
       <p><b>Eigene Artikel</b> (z. B. Karpfen über den Bestpreis) legst du unter Artikel ganz unten an. Ändern – Gebinde-Inhalt, Einheit, Liefertag, rotes Blatt – mit <b>✏️ Bearbeiten</b> direkt am Artikel oder unten in der Liste „Deine eigenen Artikel“.</p></details>
     <details><summary>🧊 Rasting – TK-Bestandsliste</summary>
       <p>Reiter <b>TK</b> › <b>＋ TK-Artikel anlegen</b>: PLU, Bezeichnung, Einheit <b>Stück</b> oder <b>kg</b> (3 Stellen nach dem Komma, z. B. 2,500), Inhalt je Einheit, Bestand und Mindestbestand – beides in Einheiten. Beispiel: 8105 Matjes Doppelfilet, 10 Stück je Einheit, Bestand 13, MB 5.</p>
@@ -3386,6 +3415,10 @@ document.addEventListener('click', e => {
     case 'mdeGesendet': mdeGesendet(f); break;
     case 'aenderungDurch': zeigeOverlay(aenderungHtml(f)); break;
     case 'aenderungOk': aenderungOk(f); break;
+    case 'aeAlle': {
+      const alle = $$('[data-aewahl]'), an = !alle.every(x => x.checked);
+      alle.forEach(x => { x.checked = an; }); aeAuswahlAktualisieren(); break;
+    }
     case 'gesendetZurueck':
       if (confirm('„Per MDE gesendet“ zurücknehmen?\n\nDie gemerkten Mengen werden vergessen, die eingetragenen Mengen bleiben.')) {
         delete S.gesendet[f.id]; speichern(); neuZeichnen();
@@ -3581,6 +3614,7 @@ document.addEventListener('change', e => {
   const t = e.target, f = UI.firma;
   if (t.matches('[data-menge]')) { setMenge(f, t.dataset.nr, t.value); return; }
   if (t.matches('[data-nurmin]')) { UI.nurMin = t.checked; renderListe(); return; }
+  if (t.matches('[data-aewahl]')) { aeAuswahlAktualisieren(); return; }
   if (t.matches('[data-tkanrechnen]') && f) { (S.kopf[f.id] ||= {}).tkAnrechnen = t.checked; speichern(); neuZeichnen(); return; }
   if (t.name === 'tkE' || t.name === 'tkEN') { tkFormAktualisieren(); return; }
   if (t.id === 'ea-pe') { const v = $('#ea-vorschau'); if (v) v.innerHTML = eaVorschau(parseZahl($('#ea-inh').value), t.value); return; }
