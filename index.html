@@ -303,6 +303,7 @@ details.hist[open] summary::before{transform:rotate(90deg)}
 .bt.heute{color:var(--rot);font-weight:700}
 .bp-heute{border:2px solid #2f9e44}
 .rot-text{color:var(--rot);font-weight:600}
+.k-tag-druck{padding:10px 14px 12px;text-align:right}
 .dw-schnell{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px}
 .dw-schnell button{flex:1 1 auto;padding:9px 10px;border:1px solid var(--linie);border-radius:10px;background:var(--karte);color:var(--text);font:inherit;font-size:14.5px;font-weight:600}
 .ae-box{display:flex;gap:12px;align-items:flex-start;cursor:pointer;margin:0 -8px;padding:9px 8px;border-radius:8px}
@@ -344,6 +345,12 @@ details.hist[open] summary::before{transform:rotate(90deg)}
 .k-haken input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
 .k-haken span{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;border:2px solid #c5c9d0;color:transparent;font-weight:800;font-size:19px}
 .k-haken input:checked + span{background:var(--ok);border-color:var(--ok);color:#fff}
+.k-pack{display:inline-flex;align-items:center;gap:7px;margin-top:6px;padding:5px 11px 5px 8px;border:1.5px solid var(--linie);border-radius:999px;font-size:14px;font-weight:600;color:var(--leise);cursor:pointer}
+.k-pack input{width:19px;height:19px;margin:0}
+.k-pack:has(input:checked){background:#e7f1ff;border-color:#4c8bf5;color:#1c4fa8}
+.kunde.gepackt{background:#f3f8ff}
+@media (prefers-color-scheme: dark){ .k-pack:has(input:checked){background:#16294a;border-color:#4c8bf5;color:#9dc0ff} .kunde.gepackt{background:#141f30} }
+.k-nurpacken{padding:2px 14px 0}
 .ok-label{font-size:12.5px;color:var(--ok);font-weight:700;margin-top:2px}
 .kf-kopf{display:flex;justify-content:space-between;align-items:center;margin:14px 14px 0;font-size:17px}
 .kf-zeile{display:flex;align-items:center;gap:10px;padding:10px 10px 10px 12px;border-top:1px solid var(--linie)}
@@ -403,6 +410,8 @@ details.hist[open] summary::before{transform:rotate(90deg)}
   #kopf,#app,#overlay,.toast{display:none !important}
   #druck{display:block;font:10.5pt/1.35 Arial,Helvetica,sans-serif;color:#000;padding:0 3px 0 1px}
   #druck *{color:#000}
+  #druck.gross{zoom:1.5}
+  .d-seite{break-before:page}
   .d-kopf{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:6px}
   .d-titel{font-size:20pt;font-weight:700}
   .d-weg{margin:6px 0 10px;font-weight:700}
@@ -452,8 +461,20 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.21';
+const APP_VERSION = '1.23';
 const VERSIONEN = [
+  { v: '1.23', datum: '20.12.2026', neu: [
+    'Kundenbestellungen: Feld „📦 gepackt“ für alles, was du im Vorfeld packst – die Zeile wird blau',
+    'Tageskopf zeigt „📦 noch 3 packen“ bzw. „📦 alles gepackt“, oben die Summe',
+    'Schalter „📦 Nur noch zu packen“ blendet Gepacktes und Abgeholtes aus',
+    'Abholliste (Druck/PDF) mit Spalte „Gepackt“ neben „Abgeholt“',
+  ]},
+  { v: '1.22', datum: '20.12.2026', neu: [
+    'Abholliste tageweise drucken: unter jedem Abholtag „🖨 Abholliste Mo 21.12. drucken“',
+    'Abholliste – Tage auswählen: Haken je Abholtag, Schnellwahl „Nur …“, „Ab heute“, „Alle“',
+    'Große Schrift (1,5×) beim Drucken der Abholliste – Standard, abschaltbar',
+    'Jeder Abholtag auf eigener Seite mit eigener Überschrift – Standard, abschaltbar',
+  ]},
   { v: '1.21', datum: '09.12.2026', neu: [
     'Rasting – Drucken / PDF: Du wählst aus, welche Bereiche mitkommen – einzelne Liefertage des roten Blatts und/oder „Nicht auf dem roten Blatt“ (Bestpreis)',
     'Schnellwahl „Nur rotes Blatt“, „Nur Bestpreis“, „Alle“; der Knopf zeigt, wie viele Positionen gedruckt werden; die Auswahl bleibt bis zum nächsten Start gemerkt',
@@ -1055,7 +1076,7 @@ const SYNC_KEY = 'bestellungen.sync';
 let SY = {};
 try { SY = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}') || {}; } catch (e) { SY = {}; }
 let SNAP = null, syTimer = null, syLaeuft = false, syNochmal = false;
-const UI = { tkSuche: '', firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '', aeWahl: new Set(), druckWahl: {} };
+const UI = { tkSuche: '', firma: null, reiter: 'produkte', bearbeiten: false, zaehlen: false, nurMin: false, suche: '', kopfOffen: null, histOffen: false, neuOffen: false, neueVersion: '', kDraft: null, kSuche: '', aeWahl: new Set(), druckWahl: {}, abholWahl: null };
 
 /* ---------- 4. Hilfsfunktionen ---------- */
 const $  = (s, r = document) => r.querySelector(s);
@@ -1103,7 +1124,8 @@ function restText(iso) {
   const t = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5);
   return t >= 1 ? `noch ${t} Tag${t > 1 ? 'e' : ''}${t < 3 ? ' ' + h + ' Std.' : ''}` : `noch ${h} Std.`;
 }
-/* Kundenbestellungen (Rasting-Wunschzettel): je Eintrag { id, t, name, nr, abhol, uhr, liefer, notiz, pos:[{nr,m,e}], abgeholt, erfasst } */
+/* Kundenbestellungen (Rasting-Wunschzettel): je Eintrag { id, t, name, nr, abhol, uhr, liefer, notiz, pos:[{nr,m,e}], gepackt, abgeholt, erfasst }
+   gepackt: im Vorfeld gepackt / erledigt (true/false) */
 const WOTAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const isoKurz = iso => iso ? WOTAG[new Date(iso + 'T12:00:00').getDay()] + ' ' + iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' : '';
 const tagIso = (f, t) => { const [d, m] = t.split('.'); return `${f.frist.slice(0, 4)}-${m}-${d}`; };
@@ -2312,6 +2334,7 @@ function kundenHtml(f) {
   if (UI.kDraft) return kundeFormHtml(f);
   const liste = kundenListe(f), bd = bedarf(f), fehlt = fehlende(f, bd), vorbei = new Date(f.kundenFrist).getTime() <= Date.now();
   const abgeholt = liste.filter(k => k.abgeholt && !k.storniert).length, storniert = liste.filter(k => k.storniert).length;
+  const gepackt = liste.filter(k => k.gepackt && !k.storniert).length, offenP = liste.filter(nochPacken).length;
   const bdTage = f.tage.map(t => {
     const zeilen = Object.values(bd).filter(b => b.tag === t).sort((x, y) => alleArtikel(f).indexOf(x.a) - alleArtikel(f).indexOf(y.a));
     if (!zeilen.length) return '';
@@ -2326,7 +2349,8 @@ function kundenHtml(f) {
     <div class="aktionen"><button class="knopf haupt" data-akt="kNeu">＋ Wunschzettel erfassen</button></div>
     ${liste.length ? `
     <section class="karte kd-karte ${fehlt.length ? 'fehlt' : 'ok'}"><div class="karte-inhalt">
-      <b>${liste.length - storniert} Wunschzettel</b> · ${abgeholt} abgeholt${storniert ? ` · ${storniert} storniert` : ''}
+      <b>${liste.length - storniert} Wunschzettel</b> · ${gepackt} gepackt · ${abgeholt} abgeholt${storniert ? ` · ${storniert} storniert` : ''}
+      ${offenP ? `<div class="kd-status">📦 noch ${offenP} zu packen</div>` : liste.length > storniert ? '<div class="kd-status">📦 alles gepackt ✓</div>' : ''}
       <div class="kd-status">${fehlt.length ? `🔴 ${fehlt.length} Artikel reich${fehlt.length > 1 ? 'en' : 't'} noch nicht` : '✓ Die Bestellung deckt alle Kundenwünsche'}</div>
       <a class="link" href="#/${f.id}/bestellung">${fehlt.length ? 'Zur Bestellung – Vorschläge übernehmen ›' : 'Zur Bestellung ›'}</a>
     </div></section>
@@ -2336,38 +2360,43 @@ function kundenHtml(f) {
       <div class="klapp-inhalt">${bdTage}</div>
     </section>
     <div class="werkzeug"><input id="kFilter" type="search" placeholder="Kunde suchen: Name oder Nr." value="${esc(UI.kFilter || '')}" autocomplete="off"></div>
+    <label class="nur-min k-nurpacken"><input type="checkbox" data-knurpacken ${UI.kNurPacken ? 'checked' : ''}> 📦 Nur noch zu packen${offenP ? ` (${offenP})` : ''}</label>
     <div id="kListe">${kListeHtml(f)}</div>
     <div class="aktionen">
-      <button class="knopf" data-akt="abholDruck">🖨 Abholliste drucken / PDF</button>
+      <button class="knopf" data-akt="abholDruck">🖨 Abholliste drucken / PDF – Tage auswählen</button>
       <div class="klein-aktionen"><button class="link rot" data-akt="kAlleLoeschen">Alle Kundenbestellungen löschen</button></div>
     </div>` : `<p class="leer">Noch keine Kundenbestellungen.<br>Tippe auf <b>＋ Wunschzettel erfassen</b> und übertrage den Zettel – die App zählt alles zusammen und schlägt die Gebinde für die Rasting-Bestellung vor.</p>`}`;
 }
+const nochPacken = k => !k.storniert && !k.abgeholt && !k.gepackt;
 function kListeHtml(f) {
   const q = (UI.kFilter || '').trim().toLowerCase();
-  const liste = kundenListe(f).filter(k => !q || (k.name + ' ' + (k.nr || '')).toLowerCase().includes(q));
-  if (!liste.length) return `<p class="leer klein">Niemand gefunden für „${esc(UI.kFilter)}“.</p>`;
+  const liste = kundenListe(f).filter(k => (!q || (k.name + ' ' + (k.nr || '')).toLowerCase().includes(q)) && (!UI.kNurPacken || nochPacken(k)));
+  if (!liste.length) return UI.kNurPacken && !q ? '<p class="leer klein">📦 Alles gepackt ✓ – nichts mehr zu packen.</p>' : `<p class="leer klein">Niemand gefunden für „${esc(UI.kFilter)}“.</p>`;
   const tage = [...new Set(liste.map(k => k.abhol || ''))];
   return tage.map(iso => {
     const gr = liste.filter(k => (k.abhol || '') === iso), ab = gr.filter(k => k.abgeholt && !k.storniert).length, sto = gr.filter(k => k.storniert).length, merk = 'kz_' + (iso || 'ohne');
+    const alleTag = kundenListe(f).filter(k => (k.abhol || '') === iso), op = alleTag.filter(nochPacken).length, gp = alleTag.filter(k => k.gepackt && !k.storniert).length;
     return `
       <section class="karte klapp ${UI[merk] === false && !q ? '' : 'offen'}" data-merk="${merk}">
         <button class="klapp-kopf" data-akt="klapp"><span class="pfeil">›</span>
-          <span>${iso ? 'Abholung ' + esc(isoKurz(iso)) : 'Ohne Abholtag'}<span class="sub">${gr.length - sto} Kunde${gr.length - sto === 1 ? '' : 'n'}${ab ? ` · ${ab} abgeholt` : ''}${sto ? ` · ${sto} storniert` : ''}</span></span></button>
-        <div class="klapp-inhalt ohne-rand">${gr.map(k => kundeZeileHtml(f, k)).join('')}</div>
+          <span>${iso ? 'Abholung ' + esc(isoKurz(iso)) : 'Ohne Abholtag'}<span class="sub">${gr.length - sto} Kunde${gr.length - sto === 1 ? '' : 'n'}${op ? ` · 📦 noch ${op} packen` : gp ? ' · 📦 alles gepackt' : ''}${ab ? ` · ${ab} abgeholt` : ''}${sto ? ` · ${sto} storniert` : ''}</span></span></button>
+        <div class="klapp-inhalt ohne-rand">${gr.map(k => kundeZeileHtml(f, k)).join('')}
+          ${q ? '' : `<div class="k-tag-druck"><button class="link" data-akt="abholTagDruck" data-iso="${esc(iso)}">🖨 ${iso ? 'Abholliste ' + esc(isoKurz(iso)) : 'Ohne Abholtag'} drucken</button></div>`}</div>
       </section>`;
   }).join('');
 }
 function kundeZeileHtml(f, k) {
   const pos = (k.pos || []).map(z => { const a = artikelNr(f, z.nr); return `${esc(a ? kurzName(f, a) : z.nr)} <b>${esc(kMengeText(z))}</b>`; }).join(' · ');
   return `
-    <div class="kunde ${k.abgeholt ? 'abgeholt' : ''} ${k.storniert ? 'storniert' : ''}">
+    <div class="kunde ${k.abgeholt ? 'abgeholt' : ''} ${k.storniert ? 'storniert' : ''} ${k.gepackt && !k.abgeholt && !k.storniert ? 'gepackt' : ''}">
       ${k.storniert ? '<span class="k-haken"><span>✕</span></span>' : `<label class="k-haken" aria-label="abgeholt"><input type="checkbox" data-kabgeholt="${esc(k.id)}" ${k.abgeholt ? 'checked' : ''}><span>✓</span></label>`}
       <div class="art-text">
         <div class="a-name">${esc(k.name)}${k.nr ? ` <span class="artnr">Nr. ${esc(k.nr)}</span>` : ''}${k.uhr ? ` <span class="leise">· ${esc(k.uhr)}${/^\d{1,2}([:.]\d{2})?$/.test(k.uhr) ? ' Uhr' : ''}</span>` : ''}</div>
         <div class="info">${pos}</div>
         ${k.notiz ? `<div class="notiz">📝 ${esc(k.notiz)}</div>` : ''}
         ${k.storniert ? `<div class="st storniert" style="margin:3px 0 0">✕ storniert${k.storniert !== true ? ' ' + esc(String(k.storniert).slice(0, 6)) : ''}</div>`
-          : k.abgeholt ? '<div class="ok-label">abgeholt</div>' : ''}
+          : k.abgeholt ? `<div class="ok-label">abgeholt${k.gepackt ? ' · war gepackt' : ''}</div>`
+          : `<label class="k-pack"><input type="checkbox" data-kgepackt="${esc(k.id)}" ${k.gepackt ? 'checked' : ''}><span>📦 ${k.gepackt ? 'gepackt ✓' : 'gepackt?'}</span></label>`}
       </div>
       <button class="mini" data-akt="kBearb" data-id="${esc(k.id)}" aria-label="Bearbeiten">✏️</button>
     </div>`;
@@ -2499,7 +2528,7 @@ function kfSpeichern(f, weiter) {
   if (!d.abhol && !confirm('Ohne Abholtag speichern?\n\nFrischfisch wird dann für die erste Lieferung (Di 22.12.) gezählt.')) return;
   const alt = (S.kunden[f.id] || {})[d.id];
   (S.kunden[f.id] ||= {})[d.id] = { id: d.id, t: Date.now(), name, nr: d.nr.trim(), abhol: d.abhol, uhr: d.uhr.trim(), liefer: d.liefer,
-    notiz: d.notiz.trim(), pos, abgeholt: alt ? !!alt.abgeholt : false, erfasst: alt ? alt.erfasst : heuteDe(), storniert: d.storniert || '' };
+    notiz: d.notiz.trim(), pos, gepackt: alt ? !!alt.gepackt : false, abgeholt: alt ? !!alt.abgeholt : false, erfasst: alt ? alt.erfasst : heuteDe(), storniert: d.storniert || '' };
   UI.kDraft = weiter ? kundeEntwurf(f, null) : null; UI.kSuche = '';
   speichern(); render(); window.scrollTo(0, 0);
   toast(alt ? 'Geändert ✓' : weiter ? `„${name}“ gespeichert ✓ – nächster Zettel` : `„${name}“ gespeichert ✓`);
@@ -2512,17 +2541,78 @@ function kundeLoeschen(f, id) {
   speichern();
   return true;
 }
-function druckAbholHtml(f) {
-  const liste = kundenListe(f), tage = [...new Set(liste.map(k => k.abhol || ''))];
-  let html = `<div class="d-kopf"><div><div class="d-titel">Abholliste Weihnachten</div><div>Fisch-Vorbestellungen (Rasting)</div></div><div>Stand: ${heuteDe()}</div></div>
-    <div class="d-weg">${liste.filter(k => !k.storniert).length} Wunschzettel</div>`;
-  for (const iso of tage) {
+/* Abholliste drucken: Tage auswählen, große Schrift (1,5×), jeder Tag auf eigener Seite */
+const abholTagText = iso => iso ? 'Abholung ' + isoKurz(iso) : 'Ohne Abholtag';
+function abholTage(f) {
+  const liste = kundenListe(f);
+  return [...new Set(liste.map(k => k.abhol || ''))].map(iso => {
     const gr = liste.filter(k => (k.abhol || '') === iso);
-    html += `<h3 class="d-tag">${iso ? 'Abholung ' + esc(isoKurz(iso)) : 'Ohne Abholtag'} · ${gr.length} ${gr.length === 1 ? 'Kunde' : 'Kunden'}</h3>
-      <table class="d-pos"><thead><tr><th>Name</th><th>Nr.</th><th>Uhrzeit</th><th>Wünsche</th><th>✓</th></tr></thead><tbody>${gr.map(k => `
+    return { iso, n: gr.filter(k => !k.storniert).length, sto: gr.filter(k => k.storniert).length };
+  });
+}
+/* Vorauswahl: zuletzt gewählte Tage, sonst alle ab heute (vorbei = nicht angehakt) */
+function abholVorwahl(f) {
+  const tage = abholTage(f), h = heuteIso(), w = UI.abholWahl;
+  if (w && w.tage.some(t => tage.some(x => x.iso === t))) return w.tage;
+  const ab = tage.filter(t => !t.iso || t.iso >= h);
+  return (ab.length ? ab : tage).map(t => t.iso);
+}
+const abholOpt = () => UI.abholWahl ? { gross: UI.abholWahl.gross, seite: UI.abholWahl.seite } : { gross: true, seite: true };
+function abholWahlHtml(f) {
+  const tage = abholTage(f), h = heuteIso(), sel = abholVorwahl(f), o = abholOpt();
+  const naechster = tage.find(t => t.iso && t.iso >= h);
+  return `
+    <h2>Abholliste drucken</h2>
+    <p class="leise" style="margin:0 0 6px">Welche Abholtage sollen auf den Ausdruck bzw. in die PDF?</p>
+    <div class="dw-schnell">${naechster ? `<button data-akt="awSchnell" data-w="${esc(naechster.iso)}">Nur ${esc(isoKurz(naechster.iso))}</button>` : ''}
+      <button data-akt="awSchnell" data-w="ab">Ab heute</button><button data-akt="awSchnell" data-w="alle">Alle</button></div>
+    <div class="ae-liste">${tage.map(t => `
+      <label class="ae-wahl"><input type="checkbox" data-awahl="${esc(t.iso)}" ${sel.includes(t.iso) ? 'checked' : ''}>
+        <span><b>${esc(abholTagText(t.iso))}</b>${t.iso && t.iso < h ? ' <span class="leise">(vorbei)</span>' : ''}<br>
+        <span class="leise">${t.n} Kunde${t.n === 1 ? '' : 'n'}${t.sto ? ` · ${t.sto} storniert` : ''}</span></span></label>`).join('')}</div>
+    <div class="ae-liste" style="margin-top:10px">
+      <label class="ae-wahl"><input type="checkbox" id="aw-gross" ${o.gross ? 'checked' : ''}><span><b>Große Schrift (1,5×)</b><br><span class="leise">besser lesbar an der Theke</span></span></label>
+      <label class="ae-wahl"><input type="checkbox" id="aw-seite" ${o.seite ? 'checked' : ''}><span><b>Jeder Tag auf eigener Seite</b><br><span class="leise">mit Überschrift „Abholliste Mo 21.12.“</span></span></label>
+    </div>
+    <button class="knopf ok" data-akt="abholWahlOk" style="margin-top:14px">🖨 Drucken / PDF</button>`;
+}
+function awAktualisieren(f) {
+  const an = $$('[data-awahl]').filter(x => x.checked).map(x => x.dataset.awahl), k = $('[data-akt=abholWahlOk]');
+  const n = abholTage(f).filter(t => an.includes(t.iso)).reduce((s, t) => s + t.n, 0);
+  if (k) { k.disabled = !an.length; k.textContent = an.length ? `🖨 Drucken / PDF · ${an.length} ${an.length === 1 ? 'Tag' : 'Tage'} · ${n} Kunde${n === 1 ? '' : 'n'}` : 'Bitte Abholtag auswählen'; }
+}
+function abholWahlOk(f) {
+  const tage = $$('[data-awahl]').filter(x => x.checked).map(x => x.dataset.awahl);
+  if (!tage.length) { toast('Bitte mindestens einen Abholtag auswählen'); return; }
+  UI.abholWahl = { tage, gross: $('#aw-gross').checked, seite: $('#aw-seite').checked };
+  schliesseOverlay();
+  abholAusgeben(f, tage, UI.abholWahl);
+}
+function abholAusgeben(f, tage, opt) {
+  const eins = tage.length === 1 && tage[0];
+  ausgeben(druckAbholHtml(f, tage, opt), eins ? `Abholliste ${isoKurz(tage[0])}` : 'Abholliste Weihnachten',
+    `Abholliste_${eins ? tage[0] : heuteIso()}`, { skala: opt.gross ? 1.5 : 1 });
+}
+function druckAbholHtml(f, tage, opt = {}) {
+  const liste = kundenListe(f), wahl = [...new Set(liste.map(k => k.abhol || ''))].filter(t => !tage || tage.includes(t));
+  const gruppe = iso => liste.filter(k => (k.abhol || '') === iso);
+  const anz = gr => { const n = gr.filter(k => !k.storniert).length, st = gr.length - n; return `${n} ${n === 1 ? 'Kunde' : 'Kunden'}${st ? ` (${st} storniert)` : ''}`; };
+  const kopf = (titel, unter, neueSeite) => `<div class="d-kopf${neueSeite ? ' d-seite' : ''}"><div><div class="d-titel">${titel}</div>${[].concat(unter).map(u => `<div>${u}</div>`).join('')}</div><div>Stand: ${heuteDe()}</div></div>`;
+  const tabelle = gr => `
+      <table class="d-pos"><thead><tr><th>Name</th><th>Nr.</th><th>Uhrzeit</th><th>Wünsche</th><th>Gepackt</th><th>Abgeholt</th></tr></thead><tbody>${gr.map(k => `
         <tr${k.storniert ? ' style="text-decoration:line-through;color:#888"' : ''}><td><b>${esc(k.name)}</b>${k.storniert ? ' <span class="d-klein">(storniert)</span>' : ''}</td><td>${esc(k.nr || '')}</td><td>${esc(k.uhr || '')}</td>
         <td>${(k.pos || []).map(z => { const a = artikelNr(f, z.nr); return `${esc(kMengeText(z))} ${esc(a ? kurzName(f, a) : z.nr)}`; }).join('<br>')}${k.notiz ? `<div class="d-klein">${esc(k.notiz)}</div>` : ''}</td>
-        <td class="m">${k.abgeholt ? '✓' : ''}</td></tr>`).join('')}</tbody></table>`;
+        <td class="m">${k.gepackt && !k.storniert ? '✓' : ''}</td><td class="m">${k.abgeholt ? '✓' : ''}</td></tr>`).join('')}</tbody></table>`;
+  let html = '';
+  if (opt.seite) {
+    wahl.forEach((iso, i) => {
+      const gr = gruppe(iso);
+      html += kopf(iso ? 'Abholliste ' + esc(isoKurz(iso)) : 'Abholliste – ohne Abholtag', ['Fisch-Vorbestellungen (Rasting)', `<b>${anz(gr)}</b>`], i > 0) + tabelle(gr);
+    });
+  } else {
+    const alle = wahl.flatMap(gruppe);
+    html = kopf('Abholliste Weihnachten', 'Fisch-Vorbestellungen (Rasting)') + `<div class="d-weg">${alle.filter(k => !k.storniert).length} Wunschzettel</div>`;
+    for (const iso of wahl) { const gr = gruppe(iso); html += `<h3 class="d-tag">${esc(abholTagText(iso))} · ${anz(gr)}</h3>` + tabelle(gr); }
   }
   return html + `<div class="d-fuss">erstellt mit der App „Bestellungen“ · nach der Saison bitte vernichten</div>`;
 }
@@ -3012,7 +3102,7 @@ function pdfBloecke(el, grund) {
       else geh(k, fett, stil);
     }
   };
-  geh(el, grund.fett || false, grund);
+  geh(el, grund.fett || false, PDF_SK === 1 ? grund : Object.assign({}, grund, { gr: grund.gr * PDF_SK }));
   return bloecke.filter(bl => bl.laeufe.some(l => pdfText(l.t).trim()));
 }
 /* Läufe in Zeilen umbrechen: [{ teile: [{ t, b }], w }] */
@@ -3049,6 +3139,7 @@ function pdfUmbruch(block, breite) {
   return zeilen;
 }
 const pdfZeilenH = gr => gr * 1.28;
+let PDF_SK = 1;   /* Vergrößerung der Schrift (1 = normal, 1.5 = große Schrift), gesetzt je PDF in pdfAusDruck */
 function pdfBlockHoehe(bloecke, breite) {
   let h = 0;
   for (const bl of bloecke) h += pdfUmbruch(bl, breite).length * pdfZeilenH(bl.gr);
@@ -3066,6 +3157,7 @@ function pdfBloeckeZeichnen(doc, bloecke, x, y, breite, ausr) {
 }
 /* Hauptfunktion: Druck-HTML → PDF-Bytes */
 function pdfAusDruck(root, titel) {
+  PDF_SK = Number(root.dataset.skala) || 1;
   const doc = new PdfDok(), L = 40, R = doc.B - 40, W = R - L, OBEN = 42, UNTEN = doc.H - 50;
   let y = OBEN;
   const platz = h => { if (y + h > UNTEN) { doc.neueSeite(); y = OBEN; return true; } return false; };
@@ -3076,6 +3168,7 @@ function pdfAusDruck(root, titel) {
   };
   for (const el of root.children) {
     const k = el.classList;
+    if (k.contains('d-seite') && y > OBEN + 1) { doc.neueSeite(); y = OBEN; }   /* z. B. jeder Abholtag auf eigener Seite */
     if (k.contains('d-kopf')) {
       const [links, rechts] = el.children;
       let yl = y;
@@ -3205,8 +3298,9 @@ function pdfTabelle(doc, tab, L, W, y, OBEN, UNTEN) {
   return y;
 }
 /* Ausgabe: PDF erzeugen und teilen (iPhone/iPad: Drucken, In Dateien sichern, Mail …) – sonst Browser-Druck */
-function ausgeben(html, titel, dateiname) {
-  $('#druck').innerHTML = html;
+function ausgeben(html, titel, dateiname, opt = {}) {
+  const dr = $('#druck'), sk = opt.skala || 1;
+  dr.innerHTML = html; dr.dataset.skala = sk; dr.classList.toggle('gross', sk > 1);
   let datei = null;
   try {
     const bytes = pdfAusDruck($('#druck'), titel);
@@ -3370,7 +3464,8 @@ function hilfeHtml() {
       <p>Frischfisch zählt die App automatisch zur passenden Lieferung: Abholung Di 22.12. → Lieferung Di 22.12., ab Mi 23.12. → Lieferung Mi 23.12. Bei Abholung Mo 21.12. warnt sie, weil Frischfisch erst Dienstag kommt. Ausnahme: <b>Bestpreis-Artikel</b> wie Karpfen kommen passend zum Abholtag – auch schon Mo 21.12.</p>
       <p>Unter <b>Bestellung</b> steht je Artikel, was die Kunden wollen, und ob es reicht: <b>🔴 fehlt …</b> oder <b>✓ … für die Theke</b>. „auf X Geb.“ bzw. <b>Alle Vorschläge übernehmen</b> setzt die Mindestmenge in Gebinden. Kommen nach dem Senden noch Zettel dazu, erscheinen die zusätzlichen Gebinde als 🔴 Änderung zum telefonischen Nachbestellen.</p>
       <p>Sagt ein Kunde ab: Zettel mit ✏️ öffnen, <b>Storniert</b> ankreuzen, speichern – er bleibt sichtbar, zählt aber nicht mehr mit.</p>
-      <p>Bei der Abholung den Haken ✓ setzen. Die <b>Abholliste</b> kannst du je Tag drucken. Nach der Saison: <b>Alle Kundenbestellungen löschen</b>.</p></details>
+      <p><b>📦 gepackt:</b> Wenn du eine Bestellung im Vorfeld gepackt hast, tippe in der Kundenzeile auf <b>📦 gepackt?</b> – die Zeile wird blau. Im Tageskopf steht „📦 noch 3 packen“; mit <b>📦 Nur noch zu packen</b> siehst du nur die offenen. Auf der Abholliste gibt es die Spalte <b>Gepackt</b>.</p>
+      <p>Bei der Abholung den Haken ✓ setzen. Die <b>Abholliste</b> druckst du tageweise: unter jedem Abholtag steht <b>🖨 Abholliste Mo 21.12. drucken</b>. Über den Knopf <b>🖨 Abholliste drucken / PDF – Tage auswählen</b> hakst du mehrere Tage an (Schnellwahl „Nur …“, „Ab heute“, „Alle“). Standard: <b>große Schrift (1,5×)</b> und <b>jeder Tag auf eigener Seite</b> – beides kannst du dort abschalten. Nach der Saison: <b>Alle Kundenbestellungen löschen</b>.</p></details>
     <details><summary>🔄 Neue Version</summary>
       <p>Liegt auf GitHub eine neuere Version der App, erscheint oben der Hinweis „Version … ist da“. Einfach <b>Jetzt laden</b> antippen – deine Daten bleiben erhalten. Geprüft wird beim Öffnen der App und alle 10 Minuten; im ℹ-Fenster steht, ob deine Version aktuell ist.</p></details>
     <details><summary>Wo sind meine Daten?</summary>
@@ -3635,8 +3730,16 @@ document.addEventListener('click', e => {
     }
     case 'abholDruck':
       if (!kundenListe(f).length) break;
-      ausgeben(druckAbholHtml(f), 'Abholliste Weihnachten', `Abholliste_${heuteIso()}`);
+      if (abholTage(f).length > 1) { zeigeOverlay(abholWahlHtml(f)); awAktualisieren(f); }
+      else abholAusgeben(f, abholTage(f).map(t => t.iso), abholOpt());
       break;
+    case 'abholTagDruck': abholAusgeben(f, [el.dataset.iso], abholOpt()); break;
+    case 'abholWahlOk': abholWahlOk(f); break;
+    case 'awSchnell': {
+      const w = el.dataset.w, h = heuteIso();
+      $$('[data-awahl]').forEach(x => { const t = x.dataset.awahl; x.checked = w === 'alle' || (w === 'ab' ? !t || t >= h : t === w); });
+      awAktualisieren(f); break;
+    }
     case 'tkNeu': zeigeOverlay(tkFormHtml(f, null)); tkFormAktualisieren(); { const p = $('#tk-plu'); if (p) p.focus(); } break;
     case 'tkBearb': { const x = (S.tk[f.id] || {})[el.dataset.id]; if (x) { zeigeOverlay(tkFormHtml(f, x)); tkFormAktualisieren(); } break; }
     case 'tkSpeichern': tkSpeichern(f, el.dataset.id); break;
@@ -3745,6 +3848,7 @@ document.addEventListener('change', e => {
   if (t.matches('[data-nurmin]')) { UI.nurMin = t.checked; renderListe(); return; }
   if (t.matches('[data-aewahl]')) { aeAuswahlAktualisieren(); return; }
   if (t.matches('[data-dwahl]') && f) { dwAktualisieren(f); return; }
+  if (t.matches('[data-awahl]') && f) { awAktualisieren(f); return; }
   if (t.matches('[data-aebox]')) { if (t.checked) UI.aeWahl.add(t.dataset.aebox); else UI.aeWahl.delete(t.dataset.aebox); aeBoxAktualisieren(); return; }
   if (t.matches('[data-tkanrechnen]') && f) { (S.kopf[f.id] ||= {}).tkAnrechnen = t.checked; speichern(); neuZeichnen(); return; }
   if (t.name === 'tkE' || t.name === 'tkEN') { tkFormAktualisieren(); return; }
@@ -3771,6 +3875,12 @@ document.addEventListener('change', e => {
   if (t.name === 'kAbhol' && UI.kDraft) { UI.kDraft.abhol = t.value; neuZeichnen(); return; }
   if (t.matches('[data-kfsel]') && UI.kDraft) { UI.kDraft[t.dataset.kfsel] = t.value; neuZeichnen(); return; }
   if (t.matches('[data-kstorno]') && UI.kDraft) { UI.kDraft.storniert = t.checked ? heuteDe() : ''; return; }
+  if (t.matches('[data-kgepackt]') && f) {
+    const k = (S.kunden[f.id] || {})[t.dataset.kgepackt];
+    if (k) { k.gepackt = t.checked; k.t = Date.now(); speichern(); neuZeichnen(); toast(t.checked ? `📦 ${k.name} gepackt` : `${k.name}: nicht mehr gepackt`); }
+    return;
+  }
+  if (t.matches('[data-knurpacken]') && f) { UI.kNurPacken = t.checked; neuZeichnen(); return; }
   if (t.matches('[data-kabgeholt]') && f) {
     const k = (S.kunden[f.id] || {})[t.dataset.kabgeholt];
     if (k) { k.abgeholt = t.checked; k.t = Date.now(); speichern(); neuZeichnen(); }
