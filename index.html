@@ -461,8 +461,12 @@ details.hist[open] summary::before{transform:rotate(90deg)}
    ===================================================================== */
 
 /* ---------- 1. Version & Neuerungen ---------- */
-const APP_VERSION = '1.23';
+const APP_VERSION = '1.24';
 const VERSIONEN = [
+  { v: '1.24', datum: '20.12.2026', neu: [
+    'Abholungen je Tag nach Uhrzeit sortiert – in der Kundenliste und auf der Abholliste (Druck/PDF)',
+    'Versteht auch „9“, „9.30 Uhr“, „ab 14 Uhr“ und „vormittags“, „mittags“, „nachmittags“, „abends“; ohne Uhrzeit danach, Stornierte ganz unten',
+  ]},
   { v: '1.23', datum: '20.12.2026', neu: [
     'Kundenbestellungen: Feld „📦 gepackt“ für alles, was du im Vorfeld packst – die Zeile wird blau',
     'Tageskopf zeigt „📦 noch 3 packen“ bzw. „📦 alles gepackt“, oben die Summe',
@@ -1144,8 +1148,17 @@ function bestellBisText(f, t) {
   return { text: '🛒 bestellen bis ' + isoKurz(bt), heute: false };
 }
 const aktiveKunden = f => kundenListe(f).filter(k => !k.storniert);
+/* Uhrzeit aus dem freien Text in Minuten – nur zum Sortieren: „9“, „9:30“, „9.30 Uhr“, „ab 14 Uhr“, „vormittags“ …; ohne Angabe ans Ende */
+const UHR_WOERTER = [['früh', 7], ['morgen', 8], ['vormittag', 10], ['nachmittag', 15], ['mittag', 12], ['abend', 18]];
+function uhrMinuten(u) {
+  const t = String(u || '').toLowerCase(), m = /(\d{1,2})(?:[:.](\d{2}))?/.exec(t);
+  if (m && +m[1] < 24 && (+m[2] || 0) < 60) return +m[1] * 60 + (+m[2] || 0);
+  const w = UHR_WOERTER.find(([k]) => t.includes(k));
+  return w ? w[1] * 60 + 1 : 24 * 60;   /* „vormittags“ steht hinter „10:00“, ohne Uhrzeit ganz hinten */
+}
+/* je Abholtag nach Uhrzeit, Stornierte ans Ende, sonst nach Name */
 const kundenListe = f => Object.values(S.kunden[f.id] || {}).sort((x, y) =>
-  (x.abhol || '9').localeCompare(y.abhol || '9') || (x.storniert ? 1 : 0) - (y.storniert ? 1 : 0) || (x.uhr || '99').localeCompare(y.uhr || '99') || String(x.name).localeCompare(String(y.name), 'de'));
+  (x.abhol || '9').localeCompare(y.abhol || '9') || (x.storniert ? 1 : 0) - (y.storniert ? 1 : 0) || uhrMinuten(x.uhr) - uhrMinuten(y.uhr) || String(x.name).localeCompare(String(y.name), 'de'));
 const einheitenVon = a => a.pe === 'kg' ? ['g', 'kg'] : [a.pe];
 const einheitKurz = e => e === 'St' ? 'St.' : e;
 const kMengeText = z => zahlKurz(z.m) + ' ' + einheitKurz(z.e);
@@ -3465,6 +3478,7 @@ function hilfeHtml() {
       <p>Unter <b>Bestellung</b> steht je Artikel, was die Kunden wollen, und ob es reicht: <b>🔴 fehlt …</b> oder <b>✓ … für die Theke</b>. „auf X Geb.“ bzw. <b>Alle Vorschläge übernehmen</b> setzt die Mindestmenge in Gebinden. Kommen nach dem Senden noch Zettel dazu, erscheinen die zusätzlichen Gebinde als 🔴 Änderung zum telefonischen Nachbestellen.</p>
       <p>Sagt ein Kunde ab: Zettel mit ✏️ öffnen, <b>Storniert</b> ankreuzen, speichern – er bleibt sichtbar, zählt aber nicht mehr mit.</p>
       <p><b>📦 gepackt:</b> Wenn du eine Bestellung im Vorfeld gepackt hast, tippe in der Kundenzeile auf <b>📦 gepackt?</b> – die Zeile wird blau. Im Tageskopf steht „📦 noch 3 packen“; mit <b>📦 Nur noch zu packen</b> siehst du nur die offenen. Auf der Abholliste gibt es die Spalte <b>Gepackt</b>.</p>
+      <p>Je Abholtag stehen die Kunden <b>nach Uhrzeit sortiert</b> (auch „9“, „9.30“, „ab 14 Uhr“, „vormittags“ …), Kunden ohne Uhrzeit danach, Stornierte ganz unten – in der App und auf der Abholliste.</p>
       <p>Bei der Abholung den Haken ✓ setzen. Die <b>Abholliste</b> druckst du tageweise: unter jedem Abholtag steht <b>🖨 Abholliste Mo 21.12. drucken</b>. Über den Knopf <b>🖨 Abholliste drucken / PDF – Tage auswählen</b> hakst du mehrere Tage an (Schnellwahl „Nur …“, „Ab heute“, „Alle“). Standard: <b>große Schrift (1,5×)</b> und <b>jeder Tag auf eigener Seite</b> – beides kannst du dort abschalten. Nach der Saison: <b>Alle Kundenbestellungen löschen</b>.</p></details>
     <details><summary>🔄 Neue Version</summary>
       <p>Liegt auf GitHub eine neuere Version der App, erscheint oben der Hinweis „Version … ist da“. Einfach <b>Jetzt laden</b> antippen – deine Daten bleiben erhalten. Geprüft wird beim Öffnen der App und alle 10 Minuten; im ℹ-Fenster steht, ob deine Version aktuell ist.</p></details>
